@@ -64,7 +64,18 @@ const Data=(()=>{
   // after leaving through "Open Face map page", a copied part is taken wherever you were in the app
   const went=()=>{try{return Date.now()-(+localStorage.getItem('facemap-went')||0)<18e5}catch(_){return false}};
   function reveal(){if(document.querySelector('main').classList.contains('nodata'))return;el('settings').hidden=false;el('gear').setAttribute('aria-expanded',true);el('data').open=true;el('dataCard').scrollIntoView({block:'nearest'})}
+  // ---- is there anything newer? The phone side reads two public version numbers; nothing is sent
+  let latest={d:'',a:''},asked=0;
+  const num=v=>{const q=String(v).split('.').map(Number);return q[0]*1000+(q[1]||0)};
+  function flag(){
+    const m=saved(),mine=BUILD==='dev'?'':(BUILD/10|0)+'.'+BUILD%10,d=!!latest.d&&(!m||num(latest.d)>num(m.v)),a=!!latest.a&&!!mine&&num(latest.a)>num(mine);
+    el('upBtn').hidden=!(d||a);el('dApp').hidden=!a;
+    el('dNew').textContent=[a?'New app: v '+latest.a+'. Download it, open the file and tap Update.':'',d?'New face data: version '+latest.d+'.':''].filter(Boolean).join(' ')}
+  window.gotLatest=(d,a)=>{latest={d,a};flag()};
+  window.checkNow=()=>{if(Date.now()-asked<60000||!N.check)return;asked=Date.now();N.check()};
   function wire(){
+    const up=document.createElement('button');up.id='upBtn';up.textContent='Update';up.hidden=true;el('ver').after(up);
+    up.onclick=()=>{if(!document.querySelector('main').classList.contains('nodata'))reveal();el('dHow').open=true;el('dataCard').scrollIntoView({block:'start'})};
     document.addEventListener('click',e=>{if(e.target.closest('.pageLink'))try{localStorage.setItem('facemap-went',Date.now())}catch(_){}});
     el('ver').textContent=BUILD==='dev'?'dev':'v '+(BUILD/10|0)+'.'+BUILD%10;
     el('dPaste').onclick=()=>take(N.clip());el('dOpen').onclick=()=>N.open();
@@ -81,6 +92,7 @@ async function boot(){
     el('dataIn').append(el('dataCard'));const load=THREE.TextureLoader.prototype.load;THREE.TextureLoader.prototype.load=function(u,...a){return load.call(this,D.url[u]||u,...a)};
     try{start(D)}catch(e){D=null;el('dataHome').append(el('dataCard'));Data.say('This app version needs newer data. On the page, choose "Nothing yet" and copy again.','bad')}}
   if(el('updIn'))el('updIn').append(el('dataCard').querySelector('.pageLink').cloneNode(true),...[...el('steps').children].map(n=>n.cloneNode(true)));
+  checkNow();
   Data.show();main.classList.toggle('nodata',!D);if(!D)el('dHow').open=true;
   new MutationObserver(()=>window.Phone.full(el('top').classList.contains('full'))).observe(el('top'),{attributes:true,attributeFilter:['class']})}
 window.goBack=()=>{const b=document.getElementById('big'),t=document.getElementById('top');if(b.open){b.close();return true}if(t.classList.contains('full')){document.getElementById('fs').click();return true}return false};

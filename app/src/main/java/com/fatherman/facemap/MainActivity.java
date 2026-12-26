@@ -21,6 +21,7 @@ import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -29,11 +30,18 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** Shell around the page in assets/www. The app has no internet permission, and the face data stays in its private storage. */
+/**
+ * Shell around the page in assets/www. The face data stays in the app's private storage.
+ * Internet is used for one thing only: reading two public version numbers (see check()). The page itself can't go online.
+ */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int OPEN = 1, BIGGEST = 40_000_000;
@@ -62,6 +70,34 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Phone(), "Phone");
         setContentView(web);
         web.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    private static final String DATA_VERSION = "https://raw.githubusercontent.com/stetsibear-creator/face-map/main/data-version.txt";
+    private static final String APP_VERSION = "https://api.github.com/repos/stetsibear-creator/face-map/releases/latest";
+
+    /** A plain GET of a fixed address: nothing about the person or the data goes with it. Empty if offline. */
+    private static String fetch(String address) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(address).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setUseCaches(false);
+            c.setRequestProperty("User-Agent", "FaceMap");
+            if (c.getResponseCode() != 200) return "";
+            try (InputStream in = c.getInputStream()) {
+                return readAll(in);
+            }
+        } catch (IOException e) {
+            return "";
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static String version(String text) {
+        Matcher m = Pattern.compile("(\\d{1,4})\\.(\\d{1,4})").matcher(text);
+        return m.find() ? m.group() : "";
     }
 
     /** What the page may ask the phone for. */
@@ -144,6 +180,23 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Looks up the newest data version and app version, then hands both to the page. */
+        @JavascriptInterface
+        public void check() {
+            new Thread(() -> {
+                String data = version(fetch(DATA_VERSION));
+                String app = "";
+                try {
+                    app = version(new JSONObject(fetch(APP_VERSION)).optString("name"));
+                } catch (JSONException ignored) {
+                }
+                String call = "window.gotLatest&&gotLatest('" + data + "','" + app + "')";
+                runOnUiThread(() -> {
+                    if (web != null) web.evaluateJavascript(call, null);
+                });
+            }).start();
+        }
+
         /** Opens the phone's Security and privacy settings. */
         @JavascriptInterface
         public void security() {
@@ -216,7 +269,9 @@ public class MainActivity extends Activity {
     private class LocalFiles extends WebViewClient {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            if (!HOST.equals(request.getUrl().getHost())) return null;
+            // the page never goes online: anything that is not one of the app's own files gets nothing
+            if (!HOST.equals(request.getUrl().getHost()))
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, new ByteArrayInputStream(new byte[0]));
             String path = String.valueOf(request.getUrl().getPath());
             String type = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "application/javascript"
                     : path.endsWith(".woff2") ? "font/woff2" : "application/octet-stream";
@@ -241,8 +296,8 @@ public class MainActivity extends Activity {
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri to = request.getUrl();
             if (HOST.equals(to.getHost())) return false;
-            // the one outside link: the owner's page, opened by the phone's browser or the Claude app
-            if ("https".equals(to.getScheme()) && "claude.ai".equals(to.getHost())) {
+            // the two outside links: the owner's page and the app download, opened by the phone's browser or the Claude app
+            if ("https".equals(to.getScheme()) && ("claude.ai".equals(to.getHost()) || "github.com".equals(to.getHost()))) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, to));
                 } catch (ActivityNotFoundException ignored) {
@@ -276,11 +331,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        if (ready) web.evaluateJavascript("window.checkNow&&checkNow()", null);
     }
 
     @Override
     protected void onDestroy() {
         web.destroy();
+        web = null;
         super.onDestroy();
     }
 }

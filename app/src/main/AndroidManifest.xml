@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- No permissions on purpose: without internet, the face data can't leave the phone. Backups are off for the same reason. -->
+    <!-- Internet is only for reading two public version numbers (the owner asked for update alerts). Backups stay off. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="Face map"
         android:icon="@mipmap/ic_launcher"

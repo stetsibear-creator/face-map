@@ -1,0 +1,4 @@
+<resources>
+    <color name="page">#FFFFFF</color>
+    <bool name="light">true</bool>
+</resources>

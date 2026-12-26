@@ -1,0 +1,36 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make sure no pictures or face data got in
+        run: "! git ls-files | grep -Ei '\\.(jpe?g|png|webp|json)$'"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Accept Android SDK licenses
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Build
+        run: |
+          sed -i 's/var BUILD="dev"/var BUILD="${{ github.run_number }}"/' app/src/main/assets/www/index.html
+          grep -q 'var BUILD="${{ github.run_number }}"' app/src/main/assets/www/index.html
+          gradle :app:assembleRelease -Pvc=${{ github.run_number }} --no-daemon --stacktrace
+          "$(ls -d $ANDROID_HOME/build-tools/*/ | tail -1)aapt2" dump permissions app/build/outputs/apk/release/app-release.apk
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk FaceMap.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest FaceMap.apk --target "${{ github.sha }}" --latest \
+            --title "Face map v $((GITHUB_RUN_NUMBER / 10)).$((GITHUB_RUN_NUMBER % 10))" \
+            --notes "Not tested on a phone. Download FaceMap.apk on your phone and open it. The app holds no face data."

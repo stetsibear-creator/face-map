@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -16,6 +17,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -142,6 +144,18 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Opens the phone's Security and privacy settings. */
+        @JavascriptInterface
+        public void security() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "Open Settings, then Security and privacy", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
         @JavascriptInterface
         public void full(boolean on) {
             runOnUiThread(() -> {
@@ -153,6 +167,12 @@ public class MainActivity extends Activity {
             });
         }
     }
+
+    /** Put beside the version number from here, because index.html is made again from the owner's page. */
+    private static final String SECURITY_BUTTON = "(()=>{const v=document.getElementById('ver');"
+            + "if(!v||document.getElementById('sec'))return;const b=document.createElement('button');"
+            + "b.id='sec';b.textContent='Security';b.style.cssText='font-size:13px;min-height:0;padding:5px 10px;margin:0 8px';"
+            + "b.onclick=()=>window.Phone.security();v.after(b)})()";
 
     private File file(String name) {
         return name != null && name.matches("[A-Za-z0-9_]{1,60}") ? new File(store, name) : null;
@@ -210,6 +230,7 @@ public class MainActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             ready = true;
+            view.evaluateJavascript(SECURITY_BUTTON, null);
             if (opened) {
                 opened = false;
                 tellOpened(openedOk);

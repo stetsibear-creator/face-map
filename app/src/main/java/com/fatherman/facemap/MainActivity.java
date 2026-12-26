@@ -239,7 +239,16 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !HOST.equals(request.getUrl().getHost());
+            Uri to = request.getUrl();
+            if (HOST.equals(to.getHost())) return false;
+            // the one outside link: the owner's page, opened by the phone's browser or the Claude app
+            if ("https".equals(to.getScheme()) && "claude.ai".equals(to.getHost())) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, to));
+                } catch (ActivityNotFoundException ignored) {
+                }
+            }
+            return true;
         }
     }
 

@@ -40,15 +40,20 @@ header small{color:var(--dim);font-size:14px;flex:1}#gear{width:44px;padding:0;d
 #dParts{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}#dParts span{min-width:38px;padding:4px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--dim)}#dParts .on{background:#4c7352;color:#fff}
 .dc ol{margin:0;padding-left:22px}.dc details{margin:0;background:var(--bg)}
 #dMsg:empty,#dParts:empty{display:none!important}#dataIn .g{border:0;padding:0;margin:0;background:none}#dataIn h2{display:none}
+.pageLink{display:flex;align-items:center;justify-content:center;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--btn);color:inherit;text-decoration:none}
+#updIn{display:grid;gap:8px}#updIn ol{margin:0;padding-left:22px}#updIn p{margin:0}#dataCard .where{display:none}
 </style>
 <div id="dataHome"><div class="g dc" id="dataCard"><h2 id="dTitle">Load your face data</h2>
 <p>Status: <b id="dState"></b></p><div id="dParts"></div><p id="dMsg" aria-live="polite"></p>
+<a class="pageLink" href="https://claude.ai/artifact/Mt4mVPRycjnGW2QaP39S9j">Open Face map page</a>
 <button id="dPaste">Paste data</button><button id="dOpen">Open data file</button>
-<details id="dHow"><summary>Instructions</summary><div class="in"><ol>
-<li>Open your private Face map page in Claude and scroll down to "Phone app".</li>
-<li>Tap "Copy part 1", then come back here. The app pastes it by itself. If it doesn't, tap "Paste data".</li>
-<li>Do the same for each part until every number here is green.</li></ol>
-<p>Or tap "Save as one file" on the page, then "Open data file" here.</p></div></details>
+<details id="dHow"><summary>Instructions</summary><div class="in" id="steps"><ol>
+<li>Tap "Open Face map page". Sign in to Claude if it asks.</li>
+<li>On the page, scroll to "More" and tap "Phone app".</li>
+<li>Set "Data the app has now" to the version this app shows after "Status" (gear, then "Data"). The first time, pick "Nothing yet". Tick "Include photos" if you want the photos too.</li>
+<li>Tap the green copy button, then come back to this app. It pastes by itself. If it doesn't, tap "Paste data"<span class="where"> (gear, then "Data")</span>.</li>
+<li>If there are more parts, go back and copy the next one. Repeat until every number is green.</li></ol>
+<p>If a part gets cut off, tap "Save as one file" on the page, then "Open data file"<span class="where"> (gear, then "Data")</span> here. Delete the file after.</p></div></details>
 <button id="dDel" hidden>Delete face data</button></div></div>
 
 <style>
@@ -91,7 +96,7 @@ label.f{display:grid;gap:4px;font-size:14px;color:var(--dim)}label.f select{colo
 </style>
 <div id="areaBox"></div>
 <h2>More</h2>
-
+<details id="upd"><summary>Update face data</summary><div class="in" id="updIn"></div></details>
 <style>
 #photos details{background:var(--bg)}#photos details:first-child{margin-top:0}.ph{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .ph button{padding:0;overflow:hidden;font-size:14px}.ph img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover}.ph span{display:block;padding:6px 2px}

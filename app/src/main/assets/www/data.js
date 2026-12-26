@@ -42,12 +42,13 @@ const Data=(()=>{
     if(!m){if(!quiet)say(t?'That is not face data. Copy a part from your Face map page first.':'Nothing is copied yet. Copy a part from your Face map page first.','bad');return}
     const id=m[1],i=+m[2],n=+m[3],p=t.slice(m[0].length);
     if(quiet&&got.id===id&&got.t[i])return;
+    if(quiet)reveal();
     if(hex(crc(new TextEncoder().encode(p)))!==m[4]){say('Part '+i+' got cut off while copying. Copy it again, or use "Save as one file" on the page.','bad');return}
     if(got.id!==id)got={id,n,t:{}};got.t[i]=p;N.put('part'+i,p);N.put('parts',JSON.stringify({id,n,have:Object.keys(got.t)}));show();
     const left=[];for(let k=1;k<=n;k++)if(!got.t[k])left.push(k);
     if(left.length){say('Part '+i+' is in. Next: part '+left[0]+'.','good');return}
     busy=true;say('Putting it together');
-    try{await store(got);N.clearClip();say('Loaded','good');location.reload()}catch(e){busy=false;got={};show();say(String(e.message||e),'bad')}}
+    try{await store(got);N.clearClip();try{localStorage.removeItem('facemap-went')}catch(_){}say('Loaded','good');location.reload()}catch(e){busy=false;got={};show();say(String(e.message||e),'bad')}}
   async function store(g){
     let s='';for(let k=1;k<=g.n;k++)s+=g.t[k];const b=bytes(s);if(hex(crc(b))!==g.id)throw Error('The data did not arrive whole. Copy all parts again.');
     const n=new DataView(b.buffer).getUint32(0,true),h=JSON.parse(new TextDecoder().decode(b.subarray(4,4+n)));let at=4+n;const old=saved(),all=new Map((old?old.files:[]).map(f=>[f.n,f]));
@@ -60,12 +61,16 @@ const Data=(()=>{
 
   // parts already pasted survive if Android closes the app while you are on the page
   function resume(){try{const q=JSON.parse(N.get('parts')||'null');if(!q)return;const t={};for(const i of q.have){const p=N.get('part'+i);if(p)t[i]=p}got={id:q.id,n:q.n,t};const k=Array.from({length:q.n},(_,i)=>i+1).find(i=>!t[i]);if(k)say('Next: part '+k+'.','good')}catch(_){}}
+  // after leaving through "Open Face map page", a copied part is taken wherever you were in the app
+  const went=()=>{try{return Date.now()-(+localStorage.getItem('facemap-went')||0)<18e5}catch(_){return false}};
+  function reveal(){if(document.querySelector('main').classList.contains('nodata'))return;el('settings').hidden=false;el('gear').setAttribute('aria-expanded',true);el('data').open=true;el('dataCard').scrollIntoView({block:'nearest'})}
   function wire(){
+    document.addEventListener('click',e=>{if(e.target.closest('.pageLink'))try{localStorage.setItem('facemap-went',Date.now())}catch(_){}});
     el('ver').textContent=BUILD==='dev'?'dev':'v '+(BUILD/10|0)+'.'+BUILD%10;
     el('dPaste').onclick=()=>take(N.clip());el('dOpen').onclick=()=>N.open();
     let sure=0;el('dDel').onclick=()=>{if(!sure){sure=setTimeout(()=>{sure=0;el('dDel').textContent='Delete face data'},4000);el('dDel').textContent='Tap again to delete';return}N.keepOnly('[]');try{localStorage.clear()}catch(_){}location.reload()}}
   const waiting=()=>document.querySelector('main').classList.contains('nodata')||!el('settings').hidden&&el('data').open;
-  window.cameBack=()=>{if(waiting())take(N.clip(),true)};
+  window.cameBack=()=>{if(waiting()||went())take(N.clip(),true)};
   window.fileOpened=ok=>{if(ok)take(N.get('incoming'));else say('That file could not be read.','bad');N.del('incoming')};
   return{read,show,say,wire,resume}})();
 
@@ -75,6 +80,7 @@ async function boot(){
   if(D){
     el('dataIn').append(el('dataCard'));const load=THREE.TextureLoader.prototype.load;THREE.TextureLoader.prototype.load=function(u,...a){return load.call(this,D.url[u]||u,...a)};
     try{start(D)}catch(e){D=null;el('dataHome').append(el('dataCard'));Data.say('This app version needs newer data. On the page, choose "Nothing yet" and copy again.','bad')}}
+  if(el('updIn'))el('updIn').append(el('dataCard').querySelector('.pageLink').cloneNode(true),...[...el('steps').children].map(n=>n.cloneNode(true)));
   Data.show();main.classList.toggle('nodata',!D);if(!D)el('dHow').open=true;
   new MutationObserver(()=>window.Phone.full(el('top').classList.contains('full'))).observe(el('top'),{attributes:true,attributeFilter:['class']})}
 window.goBack=()=>{const b=document.getElementById('big'),t=document.getElementById('top');if(b.open){b.close();return true}if(t.classList.contains('full')){document.getElementById('fs').click();return true}return false};

@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Internet is only for reading two public version numbers (the owner asked for update alerts). Backups stay off. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The face scanner. Pictures stay in the app's private storage. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <application
         android:label="Face map"
         android:icon="@mipmap/ic_launcher"

@@ -1,16 +1,25 @@
 package com.fatherman.facemap;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.util.Base64;
+import android.util.SizeF;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.JavascriptInterface;
@@ -52,8 +61,10 @@ import java.util.zip.ZipOutputStream;
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
-    private static final int OPEN = 1, PICK = 2, BACKUP = 3, RESTORE = 4, BIGGEST = 40_000_000;
+    private static final int OPEN = 1, PICK = 2, BACKUP = 3, RESTORE = 4, SAVE = 5, CAMERA = 6, BIGGEST = 40_000_000;
     private ValueCallback<Uri[]> picking;
+    private PermissionRequest cameraAsk;   // the page is waiting to hear if it may use the camera
+    private byte[] saving;
     private WebView web;
     private ClipboardManager clipboard;
     private File store;
@@ -78,6 +89,26 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new LocalFiles());
         web.addJavascriptInterface(new Phone(), "Phone");
         web.setWebChromeClient(new WebChromeClient() {
+            /** The scanner. Only the app's own page gets the camera, and never the microphone. */
+            @Override
+            public void onPermissionRequest(PermissionRequest ask) {
+                String[] video = {PermissionRequest.RESOURCE_VIDEO_CAPTURE};
+                if (!HOST.equals(ask.getOrigin().getHost()) || !Arrays.equals(video, ask.getResources())) {
+                    ask.deny();
+                } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    ask.grant(video);
+                } else {
+                    if (cameraAsk != null) cameraAsk.deny();
+                    cameraAsk = ask;
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+                }
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest ask) {
+                if (ask == cameraAsk) cameraAsk = null;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> back, FileChooserParams params) {
                 if (picking != null) picking.onReceiveValue(null);
@@ -231,6 +262,55 @@ public class MainActivity extends Activity {
                             .addCategory(Intent.CATEGORY_OPENABLE), RESTORE);
                 } catch (ActivityNotFoundException e) {
                     say("restored", false);
+                }
+            });
+        }
+
+        /** Lens length as a share of the long side of the picture; the scan works it out better from there. 0 if unknown. */
+        @JavascriptInterface
+        public double lens(boolean front) {
+            try {
+                CameraManager all = getSystemService(CameraManager.class);
+                int side = front ? CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK;
+                for (String id : all.getCameraIdList()) {
+                    CameraCharacteristics c = all.getCameraCharacteristics(id);
+                    Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                    float[] mm = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                    SizeF chip = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+                    if (facing == null || facing != side || mm == null || mm.length == 0 || chip == null) continue;
+                    double v = mm[0] / Math.max(chip.getWidth(), chip.getHeight());
+                    return v > .5 && v < 1.2 ? v : 0;
+                }
+            } catch (CameraAccessException | RuntimeException ignored) {
+            }
+            return 0;
+        }
+
+        @JavascriptInterface
+        public void awake(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface
+        public void appSettings() {
+            runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
+        }
+
+        /** One file, to the place he picks. */
+        @JavascriptInterface
+        public void save(String name, String base64) {
+            byte[] all = Base64.decode(base64, Base64.DEFAULT);
+            runOnUiThread(() -> {
+                saving = all;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
+                            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name), SAVE);
+                } catch (ActivityNotFoundException e) {
+                    saving = null;
+                    say("savedFile", false);
                 }
             });
         }
@@ -389,6 +469,24 @@ public class MainActivity extends Activity {
             picking = null;
             return;
         }
+        if (code == SAVE) {
+            byte[] all = saving;
+            saving = null;
+            if (result != RESULT_OK || data == null || data.getData() == null || all == null) return;
+            Uri at = data.getData();
+            new Thread(() -> {
+                boolean ok;
+                try (OutputStream out = getContentResolver().openOutputStream(at, "wt")) {
+                    out.write(all);
+                    ok = true;
+                } catch (IOException | RuntimeException e) {
+                    ok = false;
+                }
+                boolean good = ok;
+                runOnUiThread(() -> say("savedFile", good));
+            }).start();
+            return;
+        }
         if (code == BACKUP || code == RESTORE) {
             if (result != RESULT_OK || data == null || data.getData() == null) return;
             Uri at = data.getData();
@@ -411,6 +509,16 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        if (code != CAMERA || cameraAsk == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)
+            cameraAsk.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        else cameraAsk.deny();
+        cameraAsk = null;
+    }
+
     private void tellOpened(boolean ok) {
         if (ready) web.evaluateJavascript("fileOpened(" + ok + ")", null);
         else {
@@ -428,9 +536,9 @@ public class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, new ByteArrayInputStream(new byte[0]));
             String path = String.valueOf(request.getUrl().getPath());
             String type = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "application/javascript"
-                    : path.endsWith(".woff2") ? "font/woff2" : "application/octet-stream";
+                    : path.endsWith(".woff2") ? "font/woff2" : path.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
             try {
-                return new WebResourceResponse(type, path.endsWith(".woff2") ? null : "utf-8", getAssets().open("www" + path));
+                return new WebResourceResponse(type, path.endsWith(".html") || path.endsWith(".js") ? "utf-8" : null, getAssets().open("www" + path));
             } catch (IOException e) {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, new ByteArrayInputStream(new byte[0]));
             }

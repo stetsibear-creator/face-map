@@ -28,7 +28,7 @@ const css=`#addBtn{width:100%;margin-top:10px;background:#4c7352;color:#fff}
 
 function build(){
   const s=document.createElement('style');s.textContent=css;document.head.append(s);
-  const add=document.createElement('button');add.id='addBtn';add.textContent='Add photos';el('ctl').after(add);add.onclick=()=>open();
+  const add=document.createElement('button');add.id='addBtn';add.textContent='Add photos or scan';el('ctl').after(add);add.onclick=()=>open();
   const box=document.createElement('details');box.id='logBox';box.innerHTML='<summary>My log</summary><div class="in"><div id="undoBar" hidden><span>Entry deleted</span><button id="undo">Undo</button></div><div id="logList"></div></div>';
   el('photoBox').before(box);
   const d=document.createElement('dialog');d.id='logForm';document.body.append(d);
@@ -48,11 +48,11 @@ window.backedUp=ok=>{el('logMsg').textContent=ok?'Backup saved':'The backup was 
 window.restored=ok=>{if(ok)settings();else el('logMsg').textContent='That file is not a Face map backup'};
 
 // ---- the form
-const blank=()=>({id:uid(),date:today(),when:'',night:[],day:[],note:'',photos:[],loadout:'',fresh:true});
+const blank=()=>({id:uid(),date:today(),when:'',night:[],day:[],note:'',photos:[],scans:[],loadout:'',fresh:true});
 function open(entry){
-  form=entry?{...structuredClone(entry),loadout:'',fresh:false}:blank();pics={added:[],dropped:[]};
+  form=entry?{scans:[],...structuredClone(entry),loadout:'',fresh:false}:blank();pics={added:[],dropped:[],scans:[]};
   draw();el('logForm').showModal();el('lfBody').scrollTop=0}
-function close(){for(const p of pics.added)drop(p);form=null;el('logForm').close()}
+function close(){for(const p of pics.added)drop(p);pics.scans.forEach(Scan.drop);form=null;el('logForm').close()}
 const drop=p=>{N.del('u_ph_'+p);N.del('u_th_'+p)};
 const allGroups=()=>{const own=read('u_items',[]);return own.length?[...groups,['Added by you',own]]:groups};
 const ticks=(k,title)=>`<details data-k="${k}"${form.open===k?' open':''}><summary>${title}${form[k].length?' ('+form[k].length+')':''}</summary><div class="in">${allGroups().map(([g,items])=>`<h3>${esc(g)}</h3><div class="chips">${items.map(i=>`<button data-tick="${k}" data-v="${esc(i)}" aria-pressed="${form[k].includes(i)}">${esc(i)}</button>`).join('')}</div>`).join('')}</div></details>`;
@@ -61,9 +61,9 @@ const saved=()=>read('u_loadouts',[]).find(l=>l.name===form.loadout);
 function draw(){
   const d=el('logForm'),top=el('lfBody')?.scrollTop||0,L=read('u_loadouts',[]),cur=saved();
   const ok=cur&&same(cur.night,form.night)&&same(cur.day,form.day);
-  d.innerHTML=`<h2>${form.fresh?'Add photos':'Change entry'}</h2><div id="lfBody">
-  <button id="pick" class="go">Choose photos</button><input type="file" id="file" accept="image/*" multiple hidden>
-  <div class="strip">${form.photos.map(p=>`<figure><img src="${N.get('u_th_'+p)||''}" alt="Photo"><button data-x="${p}" aria-label="Remove photo">&times;</button></figure>`).join('')}</div>
+  d.innerHTML=`<h2>${form.fresh?'Add photos or scan':'Change entry'}</h2><div id="lfBody">
+  <div class="row2"><button id="pick" class="go">Choose photos</button><button id="scanGo" class="go">Scan face</button></div><input type="file" id="file" accept="image/*" multiple hidden>
+  <div class="strip">${form.scans.map(p=>`<figure><img src="${N.get('u_th_'+p)||''}" data-s="${p}" alt="3D scan"><span class="d3">3D</span><button data-xs="${p}" aria-label="Remove scan">&times;</button></figure>`).join('')}${form.photos.map(p=>`<figure><img src="${N.get('u_th_'+p)||''}" alt="Photo"><button data-x="${p}" aria-label="Remove photo">&times;</button></figure>`).join('')}</div>
   <input type="date" id="date" value="${form.date}" aria-label="Date taken">
   <h3>Photos taken</h3><div class="chips">${WHEN.map(w=>`<button data-when="${w}" aria-pressed="${form.when===w}">${w}</button>`).join('')}</div>
   ${L.length?`<h3>Loadouts</h3><div class="chips">${L.map(l=>`<button data-load="${esc(l.name)}" aria-pressed="${l.name===form.loadout}">${esc(l.name)}</button>`).join('')}</div>`:''}
@@ -77,6 +77,7 @@ function draw(){
   <div id="lfFoot"><button id="cancel">Cancel</button><button id="save" class="go">Save</button></div>`;
   el('lfBody').scrollTop=top;
   el('pick').onclick=()=>el('file').click();el('file').onchange=e=>take([...e.target.files]);
+  el('scanGo').onclick=()=>{const mine=form;Scan.open(id=>{if(form!==mine){Scan.drop(id);return}form.scans.push(id);pics.scans.push(id);draw();Scan.view(id,nice(form.date))})};
   el('date').onchange=e=>form.date=e.target.value||today();el('note').oninput=e=>form.note=e.target.value;
   el('cancel').onclick=close;el('save').onclick=save;
   for(const k of d.querySelectorAll('details'))k.ontoggle=()=>{if(k.open)form.open=k.dataset.k;else if(form.open===k.dataset.k)form.open=''};
@@ -86,10 +87,11 @@ function draw(){
     const l={name,night:[...form.night],day:[...form.day]};if(i>=0)A[i]=l;else A.push(l);write('u_loadouts',A);form.loadout=name;draw()};
   if(el('ldel'))el('ldel').onclick=()=>{if(el('ldel').textContent!=='Tap again to delete'){el('ldel').textContent='Tap again to delete';return}write('u_loadouts',read('u_loadouts',[]).filter(l=>l.name!==form.loadout));form.loadout='';draw()};
   el('oadd').onclick=()=>{const v=el('own').value.trim();if(!v)return;const own=read('u_items',[]);if(!allGroups().some(g=>g[1].includes(v))){own.push(v);write('u_items',own)}if(!form.day.includes(v))form.day.push(v);draw()};
-  d.querySelector('#lfBody').onclick=e=>{const b=e.target.closest('button');if(!b)return;const q=b.dataset;
+  d.querySelector('#lfBody').onclick=e=>{if(e.target.dataset.s){Scan.view(e.target.dataset.s,nice(form.date));return}const b=e.target.closest('button');if(!b)return;const q=b.dataset;
     if(q.tick){const a=form[q.tick],i=a.indexOf(q.v);i<0?a.push(q.v):a.splice(i,1);form.open=q.tick;draw()}
     else if(q.when){form.when=form.when===q.when?'':q.when;draw()}
     else if(q.load!==undefined){const l=read('u_loadouts',[]).find(x=>x.name===q.load);form.loadout=l.name;form.night=[...l.night];form.day=[...l.day];draw()}
+    else if(q.xs){form.scans=form.scans.filter(p=>p!==q.xs);draw()}
     else if(q.x){form.photos=form.photos.filter(p=>p!==q.x);const i=pics.added.indexOf(q.x);if(i<0)pics.dropped.push(q.x);else{pics.added.splice(i,1);drop(q.x)}draw()}};
 }
 /* redrawn before saving: this also leaves out where the photo was taken */
@@ -102,7 +104,7 @@ async function take(files){
       form.photos.push(p);pics.added.push(p)}catch(_){failed='A photo could not be read'}}
   if(form!==mine)return;draw();el('lfMsg').textContent=failed}
 function save(){
-  if(!form.photos.length){el('lfMsg').textContent='Choose at least one photo';el('lfMsg').scrollIntoView();return}
+  if(!form.photos.length&&!form.scans.length){el('lfMsg').textContent='Choose photos or scan first';el('lfMsg').scrollIntoView();return}
   const{fresh,loadout,open:_,...entry}=form,L=read('u_log',[]).filter(e=>e.id!==entry.id);L.push(entry);
   if(!write('u_log',L)){el('lfMsg').textContent='The phone is out of space';return}
   pics.dropped.forEach(drop);form=null;el('logForm').close();el('logBox').open=true;list()}
@@ -111,16 +113,17 @@ function save(){
 function list(){
   const L=read('u_log',[]).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
   el('logList').innerHTML=L.length?L.map(e=>`<details data-id="${e.id}"><summary>${nice(e.date)}${e.when?' - '+esc(e.when):''}</summary><div class="in">
-  <div class="strip">${e.photos.map(p=>`<figure><img loading="lazy" src="${N.get('u_th_'+p)||''}" data-p="${p}" alt="Photo"></figure>`).join('')}</div>
+  <div class="strip">${(e.scans||[]).map(p=>`<figure><img loading="lazy" src="${N.get('u_th_'+p)||''}" data-s="${p}" alt="3D scan"><span class="d3">3D</span></figure>`).join('')}${e.photos.map(p=>`<figure><img loading="lazy" src="${N.get('u_th_'+p)||''}" data-p="${p}" alt="Photo"></figure>`).join('')}</div>
   ${e.night.length?`<p><b>Last night:</b> ${e.night.map(esc).join(', ')}</p>`:''}${e.day.length?`<p><b>Today:</b> ${e.day.map(esc).join(', ')}</p>`:''}${e.note?`<p>${esc(e.note)}</p>`:''}
   <div class="row2"><button data-a="edit">Change</button><button data-a="del" class="red">Delete</button></div></div></details>`).join(''):'<p>Nothing added yet</p>'}
 function listClick(ev){
   const p=ev.target.dataset.p;if(p){el('bigImg').src=N.get('u_ph_'+p);el('bigImg').alt=el('bigT').textContent='';el('big').showModal();return}
+  const sc=ev.target.dataset.s;if(sc){const e=read('u_log',[]).find(x=>(x.scans||[]).includes(sc));Scan.view(sc,e?nice(e.date):'');return}
   const b=ev.target.closest('button[data-a]');if(!b)return;const id=b.closest('details').dataset.id,L=read('u_log',[]),e=L.find(x=>x.id===id);
   if(b.dataset.a==='edit')open(e);
   else{gone=e;write('u_log',L.filter(x=>x.id!==id));el('undoBar').hidden=false;list()}}
 /* photos of entries deleted earlier, or of a form that was never saved, are cleared when the app next opens */
-function sweep(){const used=new Set(read('u_log',[]).flatMap(e=>e.photos));for(const n of JSON.parse(N.names())){const m=/^u_(?:ph|th)_(.+)$/.exec(n);if(m&&!used.has(m[1]))N.del(n)}}
+function sweep(){const used=new Set(read('u_log',[]).flatMap(e=>[...e.photos,...(e.scans||[])]));for(const n of JSON.parse(N.names())){const m=/^u_(?:ph|th|sc|sx|sf)_([a-z0-9]+)/.exec(n);if(m&&!used.has(m[1]))N.del(n)}}
 
-window.logStart=D=>{if(!D||!N.backup)return;groups=(D.json.routine||{}).groups||[];build();sweep();list()};
+window.logStart=D=>{if(!D||!N.backup)return;groups=(D.json.routine||{}).groups||[];build();Scan.init(D);sweep();list()};
 })();

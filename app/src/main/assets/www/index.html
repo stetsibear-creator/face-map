@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Face map</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' blob: data:; connect-src 'self' blob: data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' blob: data:; connect-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; media-src 'self' blob:">
 <style>@font-face{font-family:Figtree;src:url(figtree.woff2) format('woff2');font-weight:300 900}</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#1d1a1c);--card:light-dark(#f3f1f2,#282427);--btn:light-dark(#e6e2e4,#363135);--line:light-dark(#b9b1b5,#5d555a);--ink:light-dark(#231d20,#efeaec);--dim:light-dark(#655c61,#b3a9ae);--on:light-dark(#8f3b3f,#a14a4e)}
@@ -133,7 +133,7 @@ dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);co
 <li>"Sex" starts on "Male", which is your real face. "Female" changes your face shape by the usual differences between male and female faces: narrower jaw and chin, flatter brow, smaller nose, thinner and higher eyebrows, slightly fuller lips and cheeks. It is a guess, not a prediction.</li>
 <li>"Other marks" are not pimples, so "All pimples" leaves them out.</li></ul></div></details>
 </main>
-<script src="three.min.js"></script><script src="data.js"></script><script src="log.js"></script>
+<script src="three.min.js"></script><script src="data.js"></script><script src="scan-mesh.js"></script><script src="scan.js"></script><script src="log.js"></script>
 <script>var BUILD="dev";
 function start(D){
 const K=D.json.consts,fetch=f=>Promise.resolve({ok:f.slice(0,-5) in D.json,json:()=>D.json[f.slice(0,-5)]});

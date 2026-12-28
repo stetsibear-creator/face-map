@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);        // the photos he picks in "Add photos"
         s.setTextZoom(100);
+        s.setMediaPlaybackRequiresUserGesture(false);   // the camera picture in the scanner
         web.setBackgroundColor(getColor(R.color.page));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setWebViewClient(new LocalFiles());

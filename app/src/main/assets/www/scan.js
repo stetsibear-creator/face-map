@@ -27,7 +27,7 @@ function init(D){
     const d=document.createElement('dialog');d.id=id;d.className='sc';d.innerHTML=h;document.body.append(d)}
   el('scan').addEventListener('cancel',e=>{e.preventDefault();stop()});el('scanView').addEventListener('cancel',e=>{e.preventDefault();shut()});
   el('scX').onclick=stop;el('svX').onclick=shut;el('scFlip').onclick=()=>{front=!front;open(cb)};el('scPerm').onclick=()=>N.appSettings();
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&live)stop()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&live&&live.s&&!live.done)stop()});
   const back=window.goBack;window.goBack=()=>{if(el('scan').open){stop();return true}if(el('scanView').open){shut();return true}return back?back():false}}
 
 // ---- finding the face
@@ -45,13 +45,13 @@ let live=null,cb=null,front=true,work=null;
 function say(t){if(el('scSay').textContent!==t)el('scSay').textContent=t}
 async function open(done){
   halt();cb=done;const me=live={on:false,got:new Map(),sharp:[],p0:0,step:0};if(!el('scan').open)el('scan').showModal();el('scGo').hidden=false;el('scGo').disabled=true;el('scGo').textContent='Start';el('scPerm').hidden=true;el('scBar').hidden=true;for(const i of['scGo','scHow','scFlip'])el(i).style.visibility='';say('Getting ready');N.awake(true);
-  const v=document.createElement('video');v.muted=true;v.playsInline=true;me.v=v;
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;me.v=v;v.style.cssText='position:absolute;width:2px;height:2px;opacity:0;pointer-events:none';el('scBox').append(v);
   try{me.s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:front?'user':'environment',width:{ideal:1920},height:{ideal:1440},frameRate:{ideal:30}}})}
   catch(e){if(live!==me)return;const off=e.name==='NotAllowedError';say(off?'The camera is off for this app':'The camera did not open');el('scPerm').hidden=!off;return}
   if(live!==me){me.s.getTracks().forEach(t=>t.stop());return}
   v.srcObject=me.s;await v.play().catch(()=>{});let m;try{m=await find()}catch(e){if(live===me)say('The face finder did not start');return}if(live!==me)return;
   el('scGo').disabled=false;el('scGo').onclick=()=>{me.on=true;for(const i of['scGo','scHow','scFlip'])el(i).style.visibility='hidden'};loop(me,m)}
-function halt(){if(!live)return;const l=live;live=null;if(l.s)l.s.getTracks().forEach(t=>t.stop());if(l.v)l.v.srcObject=null;if(work){work.terminate();work=null}N.awake(false)}
+function halt(){if(!live)return;const l=live;live=null;if(l.s)l.s.getTracks().forEach(t=>t.stop());if(l.v){l.v.srcObject=null;l.v.remove()}if(work){work.terminate();work=null}N.awake(false)}
 function stop(){halt();el('scan').close()}
 const full=document.createElement('canvas'),fx=full.getContext('2d',{willReadFrequently:true});
 function pose(L,W,H){const p=i=>[L[i].x*W,L[i].y*H,L[i].z*W],s=(a,b)=>a.map((v,k)=>v-b[k]),r=s(p(454),p(234)),u=s(p(10),p(152)),n=[r[1]*u[2]-r[2]*u[1],r[2]*u[0]-r[0]*u[2],r[0]*u[1]-r[1]*u[0]],d=180/Math.PI;return{yaw:Math.atan2(n[0],-n[2])*d,pitch:Math.atan2(-n[1],Math.hypot(n[0],n[2]))*d,wide:Math.hypot(...r)}}

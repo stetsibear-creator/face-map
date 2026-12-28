@@ -11,6 +11,8 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -30,13 +32,19 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Shell around the page in assets/www. The face data stays in the app's private storage.
@@ -44,7 +52,8 @@ import java.util.regex.Pattern;
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
-    private static final int OPEN = 1, BIGGEST = 40_000_000;
+    private static final int OPEN = 1, PICK = 2, BACKUP = 3, RESTORE = 4, BIGGEST = 40_000_000;
+    private ValueCallback<Uri[]> picking;
     private WebView web;
     private ClipboardManager clipboard;
     private File store;
@@ -62,12 +71,27 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);          // which switches are on
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        s.setAllowContentAccess(true);        // the photos he picks in "Add photos"
         s.setTextZoom(100);
         web.setBackgroundColor(getColor(R.color.page));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setWebViewClient(new LocalFiles());
         web.addJavascriptInterface(new Phone(), "Phone");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> back, FileChooserParams params) {
+                if (picking != null) picking.onReceiveValue(null);
+                picking = back;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+                            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PICK);
+                } catch (ActivityNotFoundException e) {
+                    picking = null;
+                    return false;
+                }
+                return true;
+            }
+        });
         setContentView(web);
         web.loadUrl("https://" + HOST + "/index.html");
     }
@@ -145,7 +169,7 @@ public class MainActivity extends Activity {
                 return;
             }
             File[] all = store.listFiles();
-            if (all != null) for (File f : all) if (!keep.contains(f.getName())) f.delete();
+            if (all != null) for (File f : all) if (!f.getName().startsWith("u_") && !keep.contains(f.getName())) f.delete();
         }
 
         @JavascriptInterface
@@ -178,6 +202,56 @@ public class MainActivity extends Activity {
                     tellOpened(false);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public String names() {
+            String[] all = store.list();
+            return new JSONArray(all == null ? new ArrayList<String>() : Arrays.asList(all)).toString();
+        }
+
+        /** Everything the app keeps, in one file he chooses the place for. */
+        @JavascriptInterface
+        public void backup(String name) {
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
+                            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name), BACKUP);
+                } catch (ActivityNotFoundException e) {
+                    say("backedUp", false);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void restore() {
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                            .addCategory(Intent.CATEGORY_OPENABLE), RESTORE);
+                } catch (ActivityNotFoundException e) {
+                    say("restored", false);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean canUndo() {
+            return new File(getFilesDir(), "before_restore").isDirectory();
+        }
+
+        @JavascriptInterface
+        public boolean undoRestore() {
+            File old = new File(getFilesDir(), "before_restore"), aside = new File(getFilesDir(), "undone");
+            if (!old.isDirectory()) return false;
+            clear(aside);
+            if (!store.renameTo(aside)) return false;
+            if (!old.renameTo(store)) {
+                aside.renameTo(store);
+                return false;
+            }
+            clear(aside);
+            return true;
         }
 
         /** Looks up the newest data version and app version, then hands both to the page. */
@@ -227,6 +301,66 @@ public class MainActivity extends Activity {
             + "b.id='sec';b.textContent='Security';b.style.cssText='font-size:13px;min-height:0;padding:5px 10px;margin:0 8px';"
             + "b.onclick=()=>window.Phone.security();v.after(b)})()";
 
+    private static void clear(File folder) {
+        File[] all = folder.listFiles();
+        if (all != null) for (File f : all) f.delete();
+        folder.delete();
+    }
+
+    private void say(String call, boolean ok) {
+        if (web != null) web.evaluateJavascript("window." + call + "&&" + call + "(" + ok + ")", null);
+    }
+
+    private boolean writeBackup(Uri to) {
+        try (OutputStream raw = getContentResolver().openOutputStream(to, "wt");
+             ZipOutputStream zip = new ZipOutputStream(raw)) {
+            File[] all = store.listFiles();
+            if (all == null) return false;
+            byte[] part = new byte[65536];
+            for (File f : all) {
+                if (file(f.getName()) == null) continue;
+                zip.putNextEntry(new ZipEntry(f.getName()));
+                try (InputStream in = new FileInputStream(f)) {
+                    for (int n; (n = in.read(part)) > 0; ) zip.write(part, 0, n);
+                }
+                zip.closeEntry();
+            }
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Unpacked beside the current data first; the current data is only set aside once the whole file has been read. */
+    private boolean readBackup(Uri from) {
+        File fresh = new File(getFilesDir(), "restoring"), old = new File(getFilesDir(), "before_restore");
+        clear(fresh);
+        fresh.mkdirs();
+        boolean known = false;
+        try (InputStream raw = getContentResolver().openInputStream(from);
+             ZipInputStream zip = new ZipInputStream(raw)) {
+            byte[] part = new byte[65536];
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (file(e.getName()) == null) continue;       // plain names only, so nothing lands elsewhere
+                known |= e.getName().equals("settings");
+                try (FileOutputStream out = new FileOutputStream(new File(fresh, e.getName()))) {
+                    for (int n; (n = zip.read(part)) > 0; ) out.write(part, 0, n);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            known = false;
+        }
+        if (!known) {
+            clear(fresh);
+            return false;
+        }
+        clear(old);
+        if (!store.renameTo(old)) return false;
+        if (fresh.renameTo(store)) return true;
+        old.renameTo(store);
+        return false;
+    }
+
     private File file(String name) {
         return name != null && name.matches("[A-Za-z0-9_]{1,60}") ? new File(store, name) : null;
     }
@@ -244,6 +378,26 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == PICK) {
+            ArrayList<Uri> got = new ArrayList<>();
+            if (result == RESULT_OK && data != null) {
+                ClipData many = data.getClipData();
+                if (many != null) for (int i = 0; i < many.getItemCount(); i++) got.add(many.getItemAt(i).getUri());
+                else if (data.getData() != null) got.add(data.getData());
+            }
+            if (picking != null) picking.onReceiveValue(got.isEmpty() ? null : got.toArray(new Uri[0]));
+            picking = null;
+            return;
+        }
+        if (code == BACKUP || code == RESTORE) {
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            Uri at = data.getData();
+            new Thread(() -> {
+                boolean ok = code == BACKUP ? writeBackup(at) : readBackup(at);
+                runOnUiThread(() -> say(code == BACKUP ? "backedUp" : "restored", ok));
+            }).start();
+            return;
+        }
         if (code != OPEN || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri picked = data.getData();
         new Thread(() -> {

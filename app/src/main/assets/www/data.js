@@ -92,6 +92,7 @@ async function boot(){
     el('dataIn').append(el('dataCard'));const load=THREE.TextureLoader.prototype.load;THREE.TextureLoader.prototype.load=function(u,...a){return load.call(this,D.url[u]||u,...a)};
     try{start(D)}catch(e){D=null;el('dataHome').append(el('dataCard'));Data.say('This app version needs newer data. On the page, choose "Nothing yet" and copy again.','bad')}}
   if(el('updIn'))el('updIn').append(el('dataCard').querySelector('.pageLink').cloneNode(true),...[...el('steps').children].map(n=>n.cloneNode(true)));
+  window.logStart&&logStart(D);
   checkNow();
   Data.show();main.classList.toggle('nodata',!D);if(!D)el('dHow').open=true;
   new MutationObserver(()=>window.Phone.full(el('top').classList.contains('full'))).observe(el('top'),{attributes:true,attributeFilter:['class']})}

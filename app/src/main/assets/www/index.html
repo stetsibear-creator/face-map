@@ -133,7 +133,7 @@ dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);co
 <li>"Sex" starts on "Male", which is your real face. "Female" changes your face shape by the usual differences between male and female faces: narrower jaw and chin, flatter brow, smaller nose, thinner and higher eyebrows, slightly fuller lips and cheeks. It is a guess, not a prediction.</li>
 <li>"Other marks" are not pimples, so "All pimples" leaves them out.</li></ul></div></details>
 </main>
-<script src="three.min.js"></script><script src="data.js"></script>
+<script src="three.min.js"></script><script src="data.js"></script><script src="log.js"></script>
 <script>var BUILD="dev";
 function start(D){
 const K=D.json.consts,fetch=f=>Promise.resolve({ok:f.slice(0,-5) in D.json,json:()=>D.json[f.slice(0,-5)]});

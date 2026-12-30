@@ -14,6 +14,7 @@ const css=`#addBtn{width:100%;margin-top:10px;background:#4c7352;color:#fff}
 .go{background:#4c7352;color:#fff}.red{color:light-dark(#b02a2a,#f08a86)}
 #logForm{width:min(96vw,640px);max-height:92vh;padding:0}#logForm[open]{display:flex;flex-direction:column}
 #lfBody{overflow:auto;padding:12px;display:grid;gap:10px;align-content:start;mask-image:linear-gradient(transparent,#000 12px,#000 calc(100% - 12px),transparent)}
+#lfMore{display:grid;gap:10px}#logForm.first #lfMore,#logForm.first #save,#logForm.first .strip{display:none}#logForm.first #lfFoot{grid-template-columns:1fr}
 #lfFoot{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
 #logForm h2{margin:12px 12px 0;text-align:center}#logForm h3{margin:8px 0 6px;font-size:14px;font-weight:600;color:var(--dim);text-align:center}
 #logForm input[type=date],#logForm input[type=text],#logForm textarea{font:inherit;color:inherit;width:100%;min-height:44px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
@@ -61,9 +62,11 @@ const saved=()=>read('u_loadouts',[]).find(l=>l.name===form.loadout);
 function draw(){
   const d=el('logForm'),top=el('lfBody')?.scrollTop||0,L=read('u_loadouts',[]),cur=saved();
   const ok=cur&&same(cur.night,form.night)&&same(cur.day,form.day);
-  d.innerHTML=`<h2>${form.fresh?'Add photos or scan':'Change entry'}</h2><div id="lfBody">
+  const first=form.fresh&&!form.photos.length&&!form.scans.length;d.classList.toggle('first',first);
+  d.innerHTML=`<h2>${!form.fresh?'Change entry':first?'Add photos or scan':'What did you do?'}</h2><div id="lfBody">
   <div class="row2"><button id="pick" class="go">Choose photos</button><button id="scanGo" class="go">Scan face</button></div><input type="file" id="file" accept="image/*" multiple hidden>
   <div class="strip">${form.scans.map(p=>`<figure><img src="${N.get('u_th_'+p)||''}" data-s="${p}" alt="3D scan"><span class="d3">3D</span><button data-xs="${p}" aria-label="Remove scan">&times;</button></figure>`).join('')}${form.photos.map(p=>`<figure><img src="${N.get('u_th_'+p)||''}" alt="Photo"><button data-x="${p}" aria-label="Remove photo">&times;</button></figure>`).join('')}</div>
+  <div id="lfMore">
   <input type="date" id="date" value="${form.date}" aria-label="Date taken">
   <h3>Photos taken</h3><div class="chips">${WHEN.map(w=>`<button data-when="${w}" aria-pressed="${form.when===w}">${w}</button>`).join('')}</div>
   ${L.length?`<h3>Loadouts</h3><div class="chips">${L.map(l=>`<button data-load="${esc(l.name)}" aria-pressed="${l.name===form.loadout}">${esc(l.name)}</button>`).join('')}</div>`:''}
@@ -73,7 +76,7 @@ function draw(){
   <p class="status">Status: <span class="${ok?'good':'red'}" style="${ok?'color:#4c9a5c':''}">${ok?'Saved':'Unsaved'}</span></p>
   ${cur?'<button id="ldel" class="red">Delete this loadout</button>':''}
   <div class="row2"><input type="text" id="own" maxlength="40" placeholder="Something else"><button id="oadd">Add to list</button></div>
-  <textarea id="note" rows="2" placeholder="Note" aria-label="Note">${esc(form.note)}</textarea><p id="lfMsg" class="status red" aria-live="polite"></p></div>
+  <textarea id="note" rows="2" placeholder="Note" aria-label="Note">${esc(form.note)}</textarea></div><p id="lfMsg" class="status red" aria-live="polite"></p></div>
   <div id="lfFoot"><button id="cancel">Cancel</button><button id="save" class="go">Save</button></div>`;
   el('lfBody').scrollTop=top;
   el('pick').onclick=()=>el('file').click();el('file').onchange=e=>take([...e.target.files]);

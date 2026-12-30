@@ -8,6 +8,7 @@ let ref=null,model=null,mesh=null,levels=null,edges=null;
 const css=`.sc{width:100vw;height:100dvh;max-width:none!important;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:var(--bg)}.sc[open]{display:flex;flex-direction:column}
 .sc button{width:auto}.scTop{display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center;padding:12px 16px}.scTop h2{margin:0;text-align:center;font-size:20px}.scTop button{padding:0;width:44px;height:44px;display:grid;place-items:center}
 #scSay{min-height:62px;margin:0;padding:0 16px;text-align:center;font-size:24px;line-height:1.25;font-weight:600;display:grid;place-items:center}
+#scNum{margin:0;padding:0 16px 6px;text-align:center;font-size:14px;color:var(--dim)}
 #scBox{position:relative;flex:1;min-height:0;margin:0 16px}#scBox canvas{position:absolute;inset:0;width:100%;height:100%}
 .scFoot{padding:12px 16px 20px;display:grid;gap:8px}.scFoot .go{width:100%}
 #scBar{height:14px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}#scBar i{display:block;height:100%;width:0;background:#4c7352}
@@ -21,7 +22,7 @@ function init(D){
   const s=document.createElement('style');s.textContent=css;document.head.append(s);const p=D.json.face.p;
   ref=new Float32Array(468*3);for(let i=0;i<468;i++){ref[i*3]=p[i*3]/10;ref[i*3+1]=-p[i*3+1]/10;ref[i*3+2]=-p[i*3+2]/10}
   model={p,f:D.json.face.f};
-  for(const[id,h]of[['scan',`<div class="scTop"><button id="scFlip" aria-label="Switch camera">${FLIP}</button><h2>Scan face</h2><button id="scX" aria-label="Close">${X}</button></div><p id="scSay" aria-live="polite"></p><div id="scBox"><canvas id="scView"></canvas></div><div class="scFoot"><div id="scBar" hidden><i></i></div><button id="scGo" class="go">Start</button><button id="scPerm" hidden>Permissions</button>
+  for(const[id,h]of[['scan',`<div class="scTop"><button id="scFlip" aria-label="Switch camera">${FLIP}</button><h2>Scan face</h2><button id="scX" aria-label="Close">${X}</button></div><p id="scSay" aria-live="polite"></p><p id="scNum" hidden></p><div id="scBox"><canvas id="scView"></canvas></div><div class="scFoot"><div id="scBar" hidden><i></i></div><button id="scGo" class="go">Start</button><button id="scPerm" hidden>Permissions</button>
     <details id="scHow"><summary>Instructions</summary><div class="in"><ul><li>Stand in even light that does not move. Take glasses off and pull hair back.</li><li>Hold the phone still at eye level, about 12 inches (30 cm) away. Turn your head, not the phone.</li><li>Move slowly. Keep your mouth closed and your face relaxed the whole time.</li><li>A side of the ring turns green when that side is done.</li><li>The other camera is sharper, but someone else has to hold the phone.</li></ul></div></details></div>`],
     ['scanView',`<div class="scTop"><span></span><h2 id="svT">3D scan</h2><button id="svX" aria-label="Close">${X}</button></div><div id="svStage"></div><div id="svKey"></div><div class="scFoot"><div id="svBtns"><button data-m="skin">Skin</button><button data-m="diff">Compare with face model</button><button data-m="gap">Filled-in parts</button></div><button id="svSave">Save 3D file</button></div>`]]){
     const d=document.createElement('dialog');d.id=id;d.className='sc';d.innerHTML=h;document.body.append(d)}
@@ -35,7 +36,7 @@ const tag=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.
 let finder=null,seen=null;
 async function find(){
   if(finder)return finder;if(!window.FaceMesh)await tag('facemesh/face_mesh.js');
-  const m=new FaceMesh({locateFile:f=>'facemesh/'+f});m.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.6});m.onResults(r=>{seen=r.multiFaceLandmarks&&r.multiFaceLandmarks[0]||null});await m.initialize();return finder=m}
+  const m=new FaceMesh({locateFile:f=>'facemesh/'+f});m.setOptions({maxNumFaces:1,refineLandmarks:true,useCpuInference:true,minDetectionConfidence:.5,minTrackingConfidence:.6});m.onResults(r=>{seen=r.multiFaceLandmarks&&r.multiFaceLandmarks[0]||null});await m.initialize();return finder=m}
 async function shapes(){if(!edges){if(!window.FACEMESH_TESSELATION)await tag('facemesh/face_mesh.js');edges=window.FACEMESH_TESSELATION.map(e=>[e[0],e[1]])}if(!levels){levels=ScanMesh.levels(edges);mesh=ScanMesh.sheet(levels)}return mesh}
 
 // ---- the guided turn. yaw + = toward the owner's left, pitch + = up
@@ -44,7 +45,7 @@ const SAY={front:'Look straight at the phone',left:'Slowly turn your head left',
 let live=null,cb=null,front=true,work=null;
 function say(t){if(el('scSay').textContent!==t)el('scSay').textContent=t}
 async function open(done){
-  halt();cb=done;const me=live={on:false,got:new Map(),sharp:[],p0:0,step:0};if(!el('scan').open)el('scan').showModal();el('scGo').hidden=false;el('scGo').disabled=true;el('scGo').textContent='Start';el('scPerm').hidden=true;el('scBar').hidden=true;for(const i of['scGo','scHow','scFlip'])el(i).style.visibility='';say('Getting ready');N.awake(true);
+  halt();cb=done;const me=live={on:false,got:new Map(),sharp:[],p0:0,step:0};if(!el('scan').open)el('scan').showModal();el('scGo').hidden=false;el('scGo').disabled=true;el('scGo').textContent='Start';el('scPerm').hidden=true;el('scBar').hidden=true;el('scNum').hidden=true;for(const i of['scGo','scHow','scFlip'])el(i).style.visibility='';say('Getting ready');N.awake(true);
   const v=document.createElement('video');v.muted=true;v.playsInline=true;me.v=v;v.style.cssText='position:absolute;width:2px;height:2px;opacity:0;pointer-events:none';el('scBox').append(v);
   try{me.s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:front?'user':'environment',width:{ideal:1920},height:{ideal:1440},frameRate:{ideal:30}}})}
   catch(e){if(live!==me)return;const off=e.name==='NotAllowedError';say(off?'The camera is off for this app':'The camera did not open');el('scPerm').hidden=!off;return}
@@ -54,14 +55,14 @@ async function open(done){
 function halt(){if(!live)return;const l=live;live=null;if(l.s)l.s.getTracks().forEach(t=>t.stop());if(l.v){l.v.srcObject=null;l.v.remove()}if(work){work.terminate();work=null}N.awake(false)}
 function stop(){halt();el('scan').close()}
 const full=document.createElement('canvas'),fx=full.getContext('2d',{willReadFrequently:true});
-function pose(L,W,H){const p=i=>[L[i].x*W,L[i].y*H,L[i].z*W],s=(a,b)=>a.map((v,k)=>v-b[k]),r=s(p(454),p(234)),u=s(p(10),p(152)),n=[r[1]*u[2]-r[2]*u[1],r[2]*u[0]-r[0]*u[2],r[0]*u[1]-r[1]*u[0]],d=180/Math.PI;return{yaw:Math.atan2(n[0],-n[2])*d,pitch:Math.atan2(-n[1],Math.hypot(n[0],n[2]))*d,wide:Math.hypot(...r)}}
+function pose(L,W,H){const p=i=>[L[i].x*W,L[i].y*H,L[i].z*W],s=(a,b)=>a.map((v,k)=>v-b[k]),r=s(p(454),p(234)),u=s(p(10),p(152)),n=[r[1]*u[2]-r[2]*u[1],r[2]*u[0]-r[0]*u[2],r[0]*u[1]-r[1]*u[0]],d=180/Math.PI;return{yaw:Math.atan2(n[0],-n[2])*d,pitch:Math.atan2(-n[1],Math.hypot(n[0],n[2]))*d,wide:Math.max(Math.hypot(r[0],r[1]),Math.hypot(u[0],u[1])/1.18)}}
 async function loop(me,m){
   while(live===me&&!me.done){
     const v=me.v,W=v.videoWidth,H=v.videoHeight;if(!W){await new Promise(r=>setTimeout(r,60));continue}
     if(full.width!==W||full.height!==H){full.width=W;full.height=H}fx.drawImage(v,0,0);seen=null;try{await m.send({image:full})}catch(_){}if(live!==me)return;
     const L=seen;let msg='',ps=null;
     if(!L)msg='Put your face in the ring';else{ps=pose(L,W,H);const w=ps.wide/Math.min(W,H),cx=(L[4].x+L[152].x+L[10].x)/3,cy=(L[10].y+L[152].y)/2;
-      if(w<.31)msg='Move closer';else if(w>.86)msg='Move back a little';else if(Math.abs(cx-.5)>.24||Math.abs(cy-.5)>.22)msg='Put your face in the ring'}
+      if(w<.31)msg='Move closer';else if(w>.86)msg='Move back a little';if(w<.31||w>.86){me.stuck=me.stuck||Date.now();if(Date.now()-me.stuck>8000){el('scNum').textContent='Face size reading '+Math.round(w*100)+'% (needs 31-86%), camera '+W+'x'+H;el('scNum').hidden=false}}else{me.stuck=0;el('scNum').hidden=true}if(!msg&&(Math.abs(cx-.5)>.24||Math.abs(cy-.5)>.22))msg='Put your face in the ring'}
     if(!me.on)say(msg||'Ready');else{if(!msg)msg=take(me,L,ps,W,H);say(msg||SAY[NEED[Math.min(me.step,4)][0]])}
     ring(me,W,H,ps);if(me.done)return finish(me);await new Promise(r=>requestAnimationFrame(r))}}
 /* keeps the sharpest picture for each angle */

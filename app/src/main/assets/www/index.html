@@ -142,7 +142,7 @@ const TYPES=[['bump','Red bumps','Red bump','#f0913a'],['pus','Pus-filled','Pus-
 const PIMPLE=TYPES.slice(0,6).map(t=>t[0]);
 const LOG=D.json.log||[];
 const inch=mm=>{let n=Math.round(Math.abs(mm)/25.4*64);const w=Math.floor(n/64);let a=n%64,b=64;while(a&&!(a%2)){a/=2;b/=2}return(a?(w?w+' ':'')+a+'/'+b:w)+'"'},lineC=(c,d)=>d===1?c.lerp(new THREE.Color('#fff'),.5):d===3?c.multiplyScalar(.3):c;const DEF={skin:K.colcd721191[0],map:'#b3122a',red:'#ff5f8f',outlC:'#00c2a8',lrC:'#2fd43a',rlC:'#1e6bff',swirl:'#d400c8',patch:'#18b4ff',other:'#5f9e97',oil:'#b39a00',dry:'#aaddee',scar:'#5a6b1a',raised:'#c9f03c',line:'#0b4f4a',pore:'#1b2380',sym:'#6a3fb5',flat:'#f4ecc4',left:'#b78be0',box:'#0f6e8c'};
-let S={types:[...PIMPLE],on:[],female:false,style:'mine',fill:100,len:9,plain:false,real:false,newest:false,hide:[],mir:false,dots:true,hair:true,top:true,from:null,to:null,custom:false,...DEF};
+let S={types:[...PIMPLE],on:[],female:false,style:'mine',fill:100,len:9,plain:false,real:true,newest:false,hide:[],mir:false,dots:true,hair:true,top:true,from:null,to:null,custom:false,...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('facemap')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('facemap',JSON.stringify(S))}catch(e){}};
 const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -261,7 +261,7 @@ function dot(c){const k=document.createElement('canvas');k.width=k.height=64;con
 const RB=[K.dentf8f24d87[0],K.dentf8f24d87[1],K.dentf8f24d87[2],K.dentf8f24d87[3]];
 function reliefTex(){const k=document.createElement('canvas'),u=10;k.width=RB[2]*u;k.height=RB[3]*u;const g=k.getContext('2d');g.fillStyle='rgb(128,0,0)';g.fillRect(0,0,k.width,k.height);
   const spot=(x,y,r,c0,c1,op)=>{g.globalCompositeOperation=op;const q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,c0);q.addColorStop(.45,c1(.72));q.addColorStop(1,c1(0));g.fillStyle=q;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
-  for(const [x,y,z,r,h] of lay.relief){const X=(x/10-RB[0])*u,Y=(y/10-RB[1])*u,q=r/100*u*(h>0?1.35:1.2),a=Math.abs(h)/100*.65,up=h>0;
+  for(const [x,y,z,r,h] of lay.relief){if(h>0)continue;const X=(x/10-RB[0])*u,Y=(y/10-RB[1])*u,q=r/100*u*(h>0?1.35:1.2),a=Math.abs(h)/100*.3,up=h>0;
     const v=Math.round(a*255);spot(X,Y,q,`rgb(${v},0,0)`,t=>`rgb(${Math.round(v*t)},0,0)`,up?'lighter':'difference');
     const H=Math.round(110+145*Math.min(1,a*3));if(!up)spot(X,Y,q*1.5,up?`rgb(0,0,${H})`:`rgb(0,${H},0)`,t=>up?`rgb(0,0,${Math.round(H*t)})`:`rgb(0,${Math.round(H*t)},0)`,'lighten')}
   const t=new THREE.CanvasTexture(k);t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;t.flipY=false;return t}

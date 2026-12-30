@@ -1,6 +1,6 @@
 /* Builds one 3D face from pictures taken at many angles. Runs beside the page so the screen never freezes. Nothing is sent anywhere.
-   1. rough shape and camera places from the face points  2. small patches of skin are found again in the neighbouring pictures, and shape,
-   cameras and lens are solved together from them  3. every point is moved in or out until the pictures agree  4. the pictures are laid over the shape */
+   1. starts from the face model, or from the face points without one, and finds where each picture was taken  2. small patches of skin are found again in the neighbouring pictures, and shape,
+   cameras and lens are solved together from them  3. every point is moved in or out until the pictures agree  4. the pictures are nudged onto the shape, their light is evened out, and they are laid over it */
 if(typeof importScripts==='function')importScripts('scan-mesh.js');
 const SW=(()=>{
 const {hypot,min,max,abs,sqrt,round,floor}=Math,clamp=(v,a,b)=>v<a?a:v>b?b:v,ss=(v,a,b)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
@@ -55,10 +55,10 @@ function chol(A,b,n){for(let i=0;i<n;i++)for(let j=0;j<=i;j++){let s=A[i*n+j];fo
   const x=b.slice();for(let i=0;i<n;i++){for(let k=0;k<i;k++)x[i]-=A[i*n+k]*x[k];x[i]/=A[i*n+i]}for(let i=n-1;i>=0;i--){for(let k=i+1;k<n;k++)x[i]-=A[k*n+i]*x[k];x[i]/=A[i*n+i]}return x}
 
 /* spreads measured moves over the whole surface: near them where they are sure, smoothly between them */
-function spread(L,T,w,lam,K,it=160){
+function spread(L,T,w,lam,K,it=160,hold=1e-4){
   const n=L.n,{at,nb}=L,lap=(x,y)=>{for(let i=0;i<n;i++)for(let k=0;k<K;k++){let s=0;for(let j=at[i];j<at[i+1];j++)s+=x[nb[j]*K+k];y[i*K+k]=x[i*K+k]-s/(at[i+1]-at[i])}},lt=(y,z)=>{z.fill(0);for(let i=0;i<n;i++){const d=at[i+1]-at[i];for(let k=0;k<K;k++){const v=y[i*K+k];z[i*K+k]+=v;for(let j=at[i];j<at[i+1];j++)z[nb[j]*K+k]-=v/d}}};
-  const y=new Float64Array(n*K),z=new Float64Array(n*K),A=x=>{lap(x,y);lt(y,z);const o=new Float64Array(n*K);for(let i=0;i<n;i++)for(let k=0;k<K;k++)o[i*K+k]=(w[i]+1e-4)*x[i*K+k]+lam*z[i*K+k];return o};
-  const x=new Float64Array(n*K),r=new Float64Array(n*K);for(let i=0;i<n;i++)for(let k=0;k<K;k++)r[i*K+k]=w[i]*T[i*K+k];const M=new Float64Array(n);for(let i=0;i<n;i++)M[i]=1/(w[i]+1e-4+lam*1.2);
+  const y=new Float64Array(n*K),z=new Float64Array(n*K),A=x=>{lap(x,y);lt(y,z);const o=new Float64Array(n*K);for(let i=0;i<n;i++)for(let k=0;k<K;k++)o[i*K+k]=(w[i]+hold)*x[i*K+k]+lam*z[i*K+k];return o};
+  const x=new Float64Array(n*K),r=new Float64Array(n*K);for(let i=0;i<n;i++)for(let k=0;k<K;k++)r[i*K+k]=w[i]*T[i*K+k];const M=new Float64Array(n);for(let i=0;i<n;i++)M[i]=1/(w[i]+hold+lam*1.2);
   const pre=r=>r.map((v,i)=>v*M[i/K|0]);let q=pre(r),p=q.slice(),rz=r.reduce((s,v,i)=>s+v*q[i],0);const stop=rz*1e-8;
   for(let i=0;i<it&&rz>stop&&rz>0;i++){const Ap=A(p),a=rz/p.reduce((s,v,j)=>s+v*Ap[j],0);for(let j=0;j<x.length;j++){x[j]+=a*p[j];r[j]-=a*Ap[j]}q=pre(r);const nz=r.reduce((s,v,j)=>s+v*q[j],0),b=nz/rz;rz=nz;for(let j=0;j<p.length;j++)p[j]=q[j]+b*p[j]}return x}
 
@@ -109,27 +109,30 @@ function build(job,say){
   const raw=fr.map(q=>{const P=new Float64Array(NL*3);for(let i=0;i<NL;i++){P[i*3]=q.lm[i*3]-q.cx;P[i*3+1]=q.lm[i*3+1]-q.cy;P[i*3+2]=q.lm[i*3+2]}return P});
   const iris=q=>[[469,471],[474,476]].reduce((s,[a,b])=>s+hypot(q.lm[a*3]-q.lm[b*3],q.lm[a*3+1]-q.lm[b*3+1]),0)/2,mm=11.7/iris(fr[0]);
   const ones=new Float64Array(NL).fill(1);let f=job.f;const mean=[0,1,2].map(k=>{let s=0;for(let i=0;i<NL;i++)s+=raw[0][i*3+k];return s/NL});
-  let P=raw[0].map((v,i)=>(v-mean[i%3])*mm);
+  const known=!!job.ref;let P=known?Float64Array.from(job.ref,(v,i)=>i%3?-v:v):raw[0].map((v,i)=>(v-mean[i%3])*mm);
   // the picture from the front hides depth; average the turned ones in, after lining them up
-  for(let r=0;r<3;r++){const S=new Float64Array(NL*3);for(let k=0;k<C;k++){const m=moved(raw[k],fitPose(raw[k],P,ones,NL));for(let i=0;i<S.length;i++)S[i]+=m[i]/C}P=S}
+  for(let r=0;r<(known?0:3);r++){const S=new Float64Array(NL*3);for(let k=0;k<C;k++){const m=moved(raw[k],fitPose(raw[k],P,ones,NL));for(let i=0;i<S.length;i++)S[i]+=m[i]/C}P=S}
   let cams=raw.map((q,k)=>{const a=fitPose(P,q,ones,NL),Z=f/a.s;return{R:a.R,t:[a.t[0]*Z/f,a.t[1]*Z/f,Z],cx:fr[k].cx,cy:fr[k].cy}});
   const lmObs=(N,sig)=>{const o=[];for(let k=0;k<C;k++){const R=cams[k].R;for(let i=0;i<NL;i++){const a=-(R[6]*N[i*3]+R[7]*N[i*3+1]+R[8]*N[i*3+2]),w=ss(a,-.1,.5);if(w>.02)o.push(k,i,fr[k].lm[i*3],fr[k].lm[i*3+1],w/sig)}}return o};
   const px=iris(fr[0])/11.7,sg=1.5*px;let N=ScanMesh.normals(P,L[0].F);if(N[4*3+2]>0){for(const l of L)for(let i=0;i<l.F.length;i+=3){const t=l.F[i];l.F[i]=l.F[i+1];l.F[i+1]=t}N=N.map(v=>-v)}
-  let q=solve(cams,f,P,lmObs(N,sg),{it:25,fixed:true,f0:job.f,sf:1e-4,hub:2});cams=q.cams;
-  for(let r=0;r<2;r++){q=solve(cams,f,P,lmObs(ScanMesh.normals(P,L[0].F),sg),{it:30,f0:job.f,sf:job.sf,wp:.04,hub:2});cams=q.cams;P=q.P;f=q.f}
+  let q=solve(cams,f,P,lmObs(N,sg),{it:25,fixed:true,f0:job.f,sf:known?job.sf:1e-4,hub:2});cams=q.cams;f=q.f;
+  for(let r=0;r<2;r++){q=solve(cams,f,P,lmObs(ScanMesh.normals(P,L[0].F),sg),{it:30,f0:job.f,sf:job.sf,wp:known?1:.04,hub:2});cams=q.cams;P=q.P;f=q.f}
   say(.1);const rough=P.slice();
   // ---- 2. the same skin in several pictures
-  let Q=ScanMesh.refine(P,L[0],L[1]);Q=ScanMesh.refine(Q,L[1],L[2]);const stats={rough:sqrt(q.E),tracks:[]};
+  let Q=ScanMesh.refine(P,L[0],L[1]);Q=ScanMesh.refine(Q,L[1],L[2]);stats={rough:sqrt(q.E),tracks:[]};let seen=null;
   for(let r=0;r<3;r++){
     N=ScanMesh.normals(Q,L[2].F);const V=facing(cams,f,Q,N,L[2].F,fr),ids=[];for(let i=0;i<L[2].n;i++)if(!skip[i]&&(i<468||i%2===0))ids.push(i);
     const T=track(cams,f,Q,N,V,pyr,ids,r?1:2,r?3:round(clamp(4*px/4,4,9)),v=>say(.1+.17*(r+v)));if(T.keep.length<60){stats.tracks.push(T.keep.length);break}
     let X=new Float64Array(T.keep.length*3);T.keep.forEach((i,j)=>{for(let k=0;k<3;k++)X[j*3+k]=Q[i*3+k]});let obs=T.obs;
-    for(let z=0;z<3;z++){q=solve(cams,f,X,obs,{it:z?15:30,f0:job.f,sf:job.sf,wp:1e-4,hub:1});cams=q.cams;f=q.f;X=q.P;const e=errs(cams,f,X,obs),lim=max(1,3*med(e)),cnt=new Int32Array(X.length/3);for(let i=0;i<e.length;i++)if(e[i]<lim)cnt[obs[i*5+1]]++;const o=[];for(let i=0;i<e.length;i++)if(e[i]<lim&&cnt[obs[i*5+1]]>2)for(let k=0;k<5;k++)o.push(obs[i*5+k]);obs=o}
+    for(let z=0;z<3;z++){q=solve(cams,f,X,obs,{it:z?15:30,f0:job.f,sf:job.sf,wp:known?.01:1e-4,hub:1});cams=q.cams;f=q.f;X=q.P;const e=errs(cams,f,X,obs),lim=max(1,3*med(e)),cnt=new Int32Array(X.length/3);for(let i=0;i<e.length;i++)if(e[i]<lim)cnt[obs[i*5+1]]++;const o=[];for(let i=0;i<e.length;i++)if(e[i]<lim&&cnt[obs[i*5+1]]>2)for(let k=0;k<5;k++)o.push(obs[i*5+k]);obs=o}
+    // solving can slide, turn or grow everything together: put it back in the place of the start shape
+    if(known){const m=X.length/3,B=new Float64Array(X.length);T.keep.forEach((i,j)=>{for(let k=0;k<3;k++)B[j*3+k]=Q[i*3+k]});const w=new Float64Array(m).fill(1);let a;for(let z=0;z<6;z++){a=fitPose(X,B,w,m);const M=moved(X,a),d=new Float64Array(m);for(let i=0;i<m;i++)d[i]=hypot(M[i*3]-B[i*3],M[i*3+1]-B[i*3+1],M[i*3+2]-B[i*3+2]);const q=max(.4,1.5*med(d));for(let i=0;i<m;i++)w[i]=1/(1+(d[i]/q)**2)}
+      X=moved(X,a);const Rt=Float64Array.of(a.R[0],a.R[3],a.R[6],a.R[1],a.R[4],a.R[7],a.R[2],a.R[5],a.R[8]);cams=cams.map(c=>{const R=mul(c.R,Rt);return{...c,R,t:[0,1,2].map(k=>a.s*c.t[k]-R[k*3]*a.t[0]-R[k*3+1]*a.t[1]-R[k*3+2]*a.t[2])}})}
     const e=errs(cams,f,X,obs),w=new Float64Array(L[2].n),D=new Float64Array(L[2].n*3),cnt=new Int32Array(X.length/3);for(let i=0;i<e.length;i++)cnt[obs[i*5+1]]++;let used=0;
-    T.keep.forEach((i,j)=>{if(cnt[j]<3)return;let d=0;for(let k=0;k<3;k++){D[i*3+k]=X[j*3+k]-Q[i*3+k];d+=D[i*3+k]**2}if(d>144)return;w[i]=min(1,cnt[j]/4);used++});
-    stats.tracks.push(used);stats.err=med(e);
+    T.keep.forEach((i,j)=>{if(cnt[j]<3)return;let d=0;for(let k=0;k<3;k++){D[i*3+k]=X[j*3+k]-Q[i*3+k];d+=D[i*3+k]**2}if(d>(known?36:144))return;w[i]=min(1,cnt[j]/4);used++});
+    stats.tracks.push(used);stats.err=med(e);seen={obs,keep:T.keep};
     // measured points that disagree with all their neighbours are dropped
-    let S=spread(L[2],D,w,3,3);const off=[];T.keep.forEach(i=>{if(w[i])off.push(hypot(D[i*3]-S[i*3],D[i*3+1]-S[i*3+1],D[i*3+2]-S[i*3+2]))});const lim=max(.5,3*med(off));T.keep.forEach(i=>{if(w[i]&&hypot(D[i*3]-S[i*3],D[i*3+1]-S[i*3+1],D[i*3+2]-S[i*3+2])>lim)w[i]=0});S=spread(L[2],D,w,r?1.5:3,3);
+    const hold=known?.02:1e-4;let S=spread(L[2],D,w,3,3,160,hold);const off=[];T.keep.forEach(i=>{if(w[i])off.push(hypot(D[i*3]-S[i*3],D[i*3+1]-S[i*3+1],D[i*3+2]-S[i*3+2]))});const lim=max(.5,3*med(off));T.keep.forEach(i=>{if(w[i]&&hypot(D[i*3]-S[i*3],D[i*3+1]-S[i*3+1],D[i*3+2]-S[i*3+2])>lim)w[i]=0});S=spread(L[2],D,w,r?1.5:3,3,160,hold);
     for(let i=0;i<Q.length;i++)Q[i]+=S[i]}
   say(.62);
   // ---- 3. every point in or out until the pictures agree
@@ -141,40 +144,60 @@ function build(job,say){
       for(let z=-K;z<=K;z++){const X=[0,1,2].map(k=>H[i*3+k]+N[i*3+k]*z*step);place(cams[b],f,X,e,g,s);const t=grab(pyr[b][l]);if(t<1.3){A[z+K]=-1;continue}const c=O.slice(0,4).map(([,k])=>{place(cams[k],f,X,e,g,s);return match(pyr[k][l],0,0)}).sort((x,y)=>y-x);A[z+K]=c.length>2?(c[0]+c[1]+c[2])/3:(c[0]+c[1])/2}
       let m=0;for(let z=1;z<A.length;z++)if(A[z]>A[m])m=z;if(m===0||m===A.length-1||A[m]<.7)continue;let lo=0;for(const v of A)lo+=v/A.length;
       D[i]=(m-K+peak(A[m-1],A[m],A[m+1]))*step;w[i]=ss(A[m],.65,.95)*ss(A[m]-lo,.01,.15);conf[i]=max(conf[i],w[i])}
-    let S=spread(L[3],D,w,lam,1);for(let i=0;i<n;i++)if(w[i])w[i]*=1/(1+((D[i]-S[i])/(step*1.5))**2);S=spread(L[3],D,w,lam,1);for(let i=0;i<n;i++)for(let k=0;k<3;k++)H[i*3+k]+=N[i*3+k]*S[i]});
+    const hold=known?.01:1e-4;let S=spread(L[3],D,w,lam,1,160,hold);for(let i=0;i<n;i++)if(w[i])w[i]*=1/(1+((D[i]-S[i])/(step*1.5))**2);S=spread(L[3],D,w,lam,1,160,hold);for(let i=0;i<n;i++)for(let k=0;k<3;k++)H[i*3+k]+=N[i*3+k]*S[i]});
   // how much of the surface was measured, not filled in from its neighbours
   const C2=spread(L[3],Float64Array.from(conf,v=>v>.15?1:0),new Float64Array(L[3].n).fill(1),30,1);for(let i=0;i<conf.length;i++)conf[i]=clamp(C2[i],0,1);
   let good=0;for(const v of conf)good+=v>.4;stats.measured=good/conf.length;stats.f=f;
-  say(.9);const tex=job.size?paint(L,H,cams,f,fr,job.size,say):null;
+  say(.9);const tex=job.size?paint(L,H,cams,f,fr,job.size,say,seen):null;
   // ---- same place and size as the face model, or straight and in rough mm without one
   let a;if(job.ref){const w=new Float64Array(NL).fill(1);for(let r=0;r<6;r++){a=fitPose(H,job.ref,w,NL);const M=moved(H.subarray(0,NL*3),a),d=new Float64Array(NL);for(let i=0;i<NL;i++)d[i]=hypot(M[i*3]-job.ref[i*3],M[i*3+1]-job.ref[i*3+1],M[i*3+2]-job.ref[i*3+2]);const s=max(1,med(d)*1.5);for(let i=0;i<NL;i++)w[i]=skip[i]?.3:1/(1+(d[i]/s)**2)}}
   else a={R:Float64Array.of(1,0,0,0,-1,0,0,0,-1),s:1,t:[0,0,0]};if(!job.ref){const R=cams[0].R;a.R=mul(a.R,R)}
   const O=moved(H,a);stats.size=a.s;return{P:O,conf,tex,stats,f,cams:cams.map(c=>({...c,R:[...c.R]})),place:{...a,R:[...a.R]},rough:moved(rough,a)}}
 
-/* lays the pictures over the shape, each spot mostly from the pictures that saw it straight on */
-function paint(L,H,cams,f,fr,S,say){
-  const N=ScanMesh.normals(H,L[3].F),V=facing(cams,f,H,N,L[3].F,fr),C=cams.length,n=L[3].n,out=new Uint8ClampedArray(S*S*4),nT=L[0].T.length;
-  // light changes a little from picture to picture
-  const col=(k,x,y,o)=>{const q=fr[k],i=clamp(x,0,q.w-1.01),j=clamp(y,0,q.h-1.01),a=i|0,b=j|0,u=i-a,v=j-b,p=(b*q.w+a)*4,d=q.px,w=q.w*4;for(let c=0;c<3;c++)o[c]=(d[p+c]*(1-u)+d[p+4+c]*u)*(1-v)+(d[p+w+c]*(1-u)+d[p+w+4+c]*u)*v};
+/* lays the pictures over the shape. Soft light and color are mixed from all pictures, fine detail comes from the one picture that saw the spot best */
+function paint(L,H,cams,f,fr,S,say,seen){
+  const N=ScanMesh.normals(H,L[3].F),V=facing(cams,f,H,N,L[3].F,fr),C=cams.length,n=L[3].n,out=new Uint8ClampedArray(S*S*4),nT=L[0].T.length,{at,nb}=L[3];
+  const lin=new Float32Array(256);for(let i=0;i<256;i++)lin[i]=(i/255)**2.2;
+  const col=(k,x,y,o)=>{const q=fr[k],i=clamp(x,0,q.w-1.01),j=clamp(y,0,q.h-1.01),a=i|0,b=j|0,u=i-a,v=j-b,p=(b*q.w+a)*4,d=q.px,w=q.w*4;for(let c=0;c<3;c++)o[c]=Math.log(((lin[d[p+c]]*(1-u)+lin[d[p+4+c]]*u)*(1-v)+(lin[d[p+w+c]]*(1-u)+lin[d[p+w+4+c]]*u)*v)+.002)};
   const pr=(k,x,y,z)=>{const c=cams[k],R=c.R,d=R[6]*x+R[7]*y+R[8]*z+c.t[2];return[f*(R[0]*x+R[1]*y+R[2]*z+c.t[0])/d+c.cx,f*(R[3]*x+R[4]*y+R[5]*z+c.t[1])/d+c.cy]};
-  const gain=cams.map((_,k)=>{const r=[[],[],[]],a=[0,0,0],b=[0,0,0];if(k)for(let i=0;i<n;i+=5)if(V[0][i]>.6&&V[k][i]>.6){col(0,...pr(0,H[i*3],H[i*3+1],H[i*3+2]),a);col(k,...pr(k,H[i*3],H[i*3+1],H[i*3+2]),b);for(let c=0;c<3;c++)if(b[c]>8)r[c].push(a[c]/b[c])}return r.map(q=>q.length>50?clamp(med(q),.6,1.6):1)});
-  // trust per point and picture, smoothed so no edge shows where one picture takes over
-  const W=V.map((v,k)=>{let a=Float64Array.from(v,x=>x);for(let r=0;r<6;r++){const b=a.slice();for(let i=0;i<n;i++){let s=a[i]*2,m=a[i];for(let j=L[3].at[i];j<L[3].at[i+1];j++){s+=a[L[3].nb[j]];m=min(m,a[L[3].nb[j]])}b[i]=v[i]?(r<2?m:s/(2+L[3].at[i+1]-L[3].at[i])):0}a=b}return a.map(x=>max(x,0)**7)});
-  // spots no picture saw well (inside the nostrils) borrow from the pictures used beside them
-  {const T=new Float64Array(n);for(const w of W)for(let i=0;i<n;i++)T[i]+=w[i];let left=[];for(let i=0;i<n;i++)if(T[i]<1e-3)left.push(i);
-    for(let r=0;r<40&&left.length;r++){const next=[],set=[];for(const i of left){const o=[];let z=0;for(let j=L[3].at[i];j<L[3].at[i+1];j++){const q=L[3].nb[j];if(T[q]>=1e-3){z++;for(let k=0;k<C;k++)o[k]=(o[k]||0)+W[k][q]/T[q]*.002}}if(z)set.push([i,o.map(v=>v/z)]);else next.push(i)}
-      for(const[i,o]of set){T[i]=0;for(let k=0;k<C;k++){W[k][i]=o[k];T[i]+=o[k]}}left=next}}
-  const best=new Int32Array(n);for(let i=0;i<n;i++)for(let k=1;k<C;k++)if(V[k][i]>V[best[i]][i])best[i]=k;
-  const o=[0,0,0],sub=L[3].T;
-  for(let t=0;t<nT;t++){if(t%60===0)say(.9+.09*t/nT);const c=ScanMesh.cell(t).map(([x,y])=>[x*S-.5,y*S-.5]),bx=c[1][0]-c[0][0],by=c[1][1]-c[0][1],cx=c[2][0]-c[0][0],cy=c[2][1]-c[0][1],d=bx*cy-by*cx,pad=3.5,eye=t>=nT-46&&t<nT-18;
+  const soft=(a,K,r,w)=>{let x=a;for(;r>0;r--){const y=new Float32Array(n*K);for(let i=0;i<n;i++){let q=w?w[i]:1;for(let k=0;k<K;k++)y[i*K+k]=x[i*K+k]*q;for(let j=at[i];j<at[i+1];j++){const m=nb[j],e=w?w[m]:1;q+=e;for(let k=0;k<K;k++)y[i*K+k]+=x[m*K+k]*e}for(let k=0;k<K;k++)y[i*K+k]=q?y[i*K+k]/q:x[i*K+k]}x=y}return x};
+  const near=new Float32Array(n);{const Q=[...ScanMesh.EYES,...ScanMesh.LIP,2,97,326,98,327,64,294,240,460];for(let i=0;i<n;i++){let d=1e9;for(const q of Q){const e=(H[i*3]-H[q*3])**2+(H[i*3+1]-H[q*3+1])**2+(H[i*3+2]-H[q*3+2])**2;if(e<d)d=e}near[i]=1-ss(sqrt(d),5,12)}}
+  // ---- nudge every picture onto the shape: by the face points, and by the skin found again in several pictures
+  const move=cams.map((c,k)=>{const l=L[2],T=new Float64Array(l.n*2),w=new Float64Array(l.n),lim=.17*fr[k].w,add=(i,x,y,q)=>{const p=pr(k,H[i*3],H[i*3+1],H[i*3+2]),a=x-p[0],b=y-p[1];if(hypot(a,b)>lim)return;const s=w[i]+q;T[i*2]=(T[i*2]*w[i]+a*q)/s;T[i*2+1]=(T[i*2+1]*w[i]+b*q)/s;w[i]=s};
+    for(let i=0;i<468;i++)if(V[k][i]>.25)add(i,fr[k].lm[i*3],fr[k].lm[i*3+1],.15+.85*near[i]);
+    if(seen)for(let i=0;i<seen.obs.length;i+=5)if(seen.obs[i]===k)add(seen.keep[seen.obs[i+1]],seen.obs[i+2],seen.obs[i+3],1.5);
+    const m=spread(l,T,w,1.2,2,160,.002),o=new Float32Array(n*2);o.set(m);L[3].mid.forEach(([a,b],i)=>{for(let j=0;j<2;j++)o[(l.n+i)*2+j]=(m[a*2+j]+m[b*2+j])/2});return o});
+  const spot=(k,i)=>{const p=pr(k,H[i*3],H[i*3+1],H[i*3+2]);p[0]+=move[k][i*2];p[1]+=move[k][i*2+1];return p};
+  // ---- trust, smoothed so no edge shows where one picture takes over; eyes, mouth and nostrils come from the front picture
+  const O=V.map((v,k)=>{const q=fr[k],b=new Float32Array(n);for(let i=0;i<n;i++)if(v[i]>.12){const p=spot(k,i);if(p[0]>3&&p[1]>3&&p[0]<q.w-4&&p[1]<q.h-4)b[i]=v[i]}return b});
+  const W=O.map((v,k)=>{let a=v;for(let r=0;r<3;r++){const b=a.slice();for(let i=0;i<n;i++){let m=a[i];for(let j=at[i];j<at[i+1];j++)m=min(m,a[nb[j]]);b[i]=m}a=b}a=soft(a,1,5);return a.map((x,i)=>v[i]?min(1.4,k?x*(1-.96*near[i]):x*(1+3*near[i])):0)});
+  // ---- light: what follows the direction of the skin is lamp or window, not him
+  const o=[0,0,0],M_=soft(Float32Array.from(N),3,40),K9=i=>{const q=hypot(M_[i*3],M_[i*3+1],M_[i*3+2])||1,x=M_[i*3]/q,y=M_[i*3+1]/q,z=M_[i*3+2]/q;return[1,x,y,z,x*y,y*z,x*z,x*x-y*y,3*z*z-1]};
+  const colr=cams.map((_,k)=>{const c=new Float32Array(n*3);for(let i=0;i<n;i++)if(O[k][i]){col(k,...spot(k,i),o);c[i*3]=o[0];c[i*3+1]=o[1];c[i*3+2]=o[2]}return c});
+  const fit=colr.map((c,k)=>{const I=[];for(let i=0;i<n;i+=3)if(O[k][i]>.35&&near[i]<.1)I.push(i);if(I.length<80)return null;let wt=new Float64Array(I.length).fill(1),B=null;
+    for(let r=0;r<6;r++){const A=new Float64Array(81),g=[new Float64Array(9),new Float64Array(9),new Float64Array(9)];I.forEach((i,q)=>{const b=K9(i);for(let u=0;u<9;u++){for(let v=0;v<9;v++)A[u*9+v]+=wt[q]*b[u]*b[v];for(let j=0;j<3;j++)g[j][u]+=wt[q]*b[u]*c[i*3+j]}});for(let u=1;u<9;u++)A[u*9+u]+=I.length*2e-3;
+      B=g.map(v=>chol(A.slice(),v,9));if(B.some(v=>!v))return null;I.forEach((i,q)=>{const b=K9(i);let e=0;for(let j=0;j<3;j++){let v=0;for(let u=0;u<9;u++)v+=B[j][u]*b[u];e=max(e,abs(c[i*3+j]-v))}wt[q]=1/(1+(e/.15)**2)})}
+    return B});
+  // the front picture says how bright and what color the face is; the rest is matched to it
+  const base=[0,1,2].map(j=>{const v=[];for(let i=0;i<n;i+=3)if(O[0][i]>.5&&near[i]<.1)v.push(colr[0][i*3+j]);return med(v)});
+  const flat=(k,i,j)=>{if(!fit[k])return 0;const b=K9(i);let v=0;for(let u=0;u<9;u++)v+=fit[k][j][u]*b[u];return v-base[j]};
+  const FL=cams.map((_,k)=>{const a=new Float32Array(n*3);for(let i=0;i<n;i++)if(O[k][i])for(let j=0;j<3;j++)a[i*3+j]=clamp(flat(k,i,j),-1.6,1.6);return a});
+  const LOW=cams.map((_,k)=>{const c=colr[k],a=new Float32Array(n*3);for(let i=0;i<n*3;i++)a[i]=c[i]-FL[k][i];return soft(a,3,24,O[k].map(x=>x?1:0))});say(.93);
+  const T1=new Float32Array(n),MIX=new Float32Array(n*3);for(let k=0;k<C;k++)for(let i=0;i<n;i++)if(W[k][i]>.03){const w=W[k][i]**4;T1[i]+=w;for(let j=0;j<3;j++)MIX[i*3+j]+=w*LOW[k][i*3+j]}
+  // spots no picture saw take the color beside them
+  {let left=[];for(let i=0;i<n;i++)if(T1[i]>1e-7)for(let j=0;j<3;j++)MIX[i*3+j]/=T1[i];else left.push(i);const got=Uint8Array.from(T1,v=>v>1e-7?1:0);
+    for(let r=0;r<80&&left.length;r++){const next=[],set=[];for(const i of left){let z=0;const c=[0,0,0];for(let j=at[i];j<at[i+1];j++){const q=nb[j];if(got[q]){z++;for(let u=0;u<3;u++)c[u]+=MIX[q*3+u]}}z?set.push([i,c.map(v=>v/z)]):next.push(i)}for(const[i,c]of set){MIX.set(c,i*3);got[i]=1}left=next}}
+  const mix=soft(MIX,3,3),wp=W.map(a=>a.map(x=>x>.05?x**14:0)),sub=L[3].T;
+  for(let t=0;t<nT;t++){if(t%60===0)say(.94+.06*t/nT);const c=ScanMesh.cell(t).map(([x,y])=>[x*S-.5,y*S-.5]),bx=c[1][0]-c[0][0],by=c[1][1]-c[0][1],cx=c[2][0]-c[0][0],cy=c[2][1]-c[0][1],d=bx*cy-by*cx,pad=3.5,eye=t>=nT-46&&t<nT-18;
     const x0=floor(min(c[0][0],c[1][0],c[2][0])-2),x1=Math.ceil(max(c[0][0],c[1][0],c[2][0])+2),y0=floor(min(c[0][1],c[1][1],c[2][1])-2),y1=Math.ceil(max(c[0][1],c[1][1],c[2][1])+2),e=pad/abs(bx||cx);
     for(let y=max(0,y0);y<=min(S-1,y1);y++)for(let x=max(0,x0);x<=min(S-1,x1);x++){let v=((x-c[0][0])*cy-(y-c[0][1])*cx)/d,w=(bx*(y-c[0][1])-by*(x-c[0][0]))/d,u=1-v-w;if(u<-e||v<-e||w<-e)continue;
       // which of the 64 small triangles
       let i=t;for(let l=0;l<3;l++){i*=4;if(u>=.5){u=2*u-1;v*=2;w*=2}else if(v>=.5){i+=1;v=2*v-1;u*=2;w*=2}else if(w>=.5){i+=2;w=2*w-1;u*=2;v*=2}else{i+=3;const a=1-2*u,b=1-2*v,g=1-2*w;/* middle: corners y,z,x face u,v,w */u=a;v=b;w=g}}
-      const[a,b,g]=sub[i],X=H[a*3]*u+H[b*3]*v+H[g*3]*w,Y=H[a*3+1]*u+H[b*3+1]*v+H[g*3+1]*w,Z=H[a*3+2]*u+H[b*3+2]*v+H[g*3+2]*w;let s=0,r0=0,g0=0,b0=0;
-      for(let k=0;k<C;k++){let q=eye?(k?0:1):W[k][a]*u+W[k][b]*v+W[k][g]*w;if(q<1e-6)continue;const p=pr(k,X,Y,Z);col(k,p[0],p[1],o);s+=q;r0+=q*o[0]*gain[k][0];g0+=q*o[1]*gain[k][1];b0+=q*o[2]*gain[k][2]}
-      if(!s){const k=best[a],p=pr(k,X,Y,Z);col(k,p[0],p[1],o);s=1;r0=o[0]*gain[k][0];g0=o[1]*gain[k][1];b0=o[2]*gain[k][2]}
-      const p=(y*S+x)*4;out[p]=r0/s;out[p+1]=g0/s;out[p+2]=b0/s;out[p+3]=255}}
+      const[a,b,g]=sub[i],I3=(A,j)=>A[a*3+j]*u+A[b*3+j]*v+A[g*3+j]*w,X=I3(H,0),Y=I3(H,1),Z=I3(H,2),h=[0,0,0];let s=0;
+      const one=(k,q,lo)=>{const p=pr(k,X,Y,Z),M=move[k];col(k,p[0]+M[a*2]*u+M[b*2]*v+M[g*2]*w,p[1]+M[a*2+1]*u+M[b*2+1]*v+M[g*2+1]*w,o);s+=q;for(let j=0;j<3;j++)h[j]+=q*(o[j]-I3(FL[k],j)-(lo?I3(LOW[k],j):0))};
+      if(eye){one(0,1,false);for(let j=0;j<3;j++)o[j]=h[j]}
+      else{for(let k=0;k<C;k++){const q=min(wp[k][a],wp[k][b],wp[k][g])>0?wp[k][a]*u+wp[k][b]*v+wp[k][g]*w:0;if(q>1e-12)one(k,q,true)}for(let j=0;j<3;j++)o[j]=I3(mix,j)+(s?clamp(h[j]/s,-1.6,.5):0)}
+      const p=(y*S+x)*4;for(let j=0;j<3;j++)out[p+j]=255*min(1,max(0,Math.exp(o[j])-.002)**(1/2.2));out[p+3]=255}}
   return out}
 return{build,fitPose,moved}})();
 if(typeof module!=='undefined')module.exports=SW;

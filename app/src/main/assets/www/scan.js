@@ -14,6 +14,7 @@ const css=`.sc{width:100vw;height:100dvh;max-width:none!important;max-height:non
 #scBar{height:14px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}#scBar i{display:block;height:100%;width:0;background:#4c7352}
 #svStage{flex:1;min-height:0;position:relative;touch-action:none;cursor:grab}#svStage canvas{display:block;width:100%;height:100%}
 #svKey{min-height:44px;padding:0 16px;text-align:center;font-size:15px;color:var(--dim);display:grid;place-items:center}#svKey .ramp{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;width:100%}#svKey .ramp i{height:12px;border-radius:6px;border:1px solid var(--line);background:linear-gradient(90deg,#2b62d9,#e9e4e0,#d9372b)}#svKey b{color:var(--ink);font-weight:600}
+#svAgain{background:#4c7352;color:#fff}
 #svBtns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#svBtns button{width:100%;padding:6px 4px;font-size:15px}#svBtns button[aria-pressed=true]{background:#4c7352;color:#fff}
 .strip .d3{position:absolute;left:4px;bottom:4px;padding:0 6px;border-radius:6px;background:#000b;color:#fff;font-size:13px;pointer-events:none}`;
 const X='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>',FLIP='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z"/><path d="M9 14.6a3.2 3.2 0 0 1 5.6-2.1M15 12.4a3.2 3.2 0 0 1-5.6 2.4M14.9 10.6v2h-2M9.1 16.6v-2h2"/></svg>';
@@ -24,7 +25,7 @@ function init(D){
   model={p,f:D.json.face.f};
   for(const[id,h]of[['scan',`<div class="scTop"><button id="scFlip" aria-label="Switch camera">${FLIP}</button><h2>Scan face</h2><button id="scX" aria-label="Close">${X}</button></div><p id="scSay" aria-live="polite"></p><p id="scNum" hidden></p><div id="scBox"><canvas id="scView"></canvas></div><div class="scFoot"><div id="scBar" hidden><i></i></div><button id="scGo" class="go">Start</button><button id="scPerm" hidden>Permissions</button>
     <details id="scHow"><summary>Instructions</summary><div class="in"><ul><li>Stand in even light that does not move. Take glasses off and pull hair back.</li><li>Hold the phone still at eye level, about 12 inches (30 cm) away. Turn your head, not the phone.</li><li>Move slowly. Keep your mouth closed and your face relaxed the whole time.</li><li>A side of the ring turns green when that side is done.</li><li>The other camera is sharper, but someone else has to hold the phone.</li></ul></div></details></div>`],
-    ['scanView',`<div class="scTop"><span></span><h2 id="svT">3D scan</h2><button id="svX" aria-label="Close">${X}</button></div><div id="svStage"></div><div id="svKey"></div><div class="scFoot"><div id="svBtns"><button data-m="skin">Skin</button><button data-m="diff">Compare with face model</button><button data-m="gap">Filled-in parts</button></div><button id="svSave">Save 3D file</button></div>`]]){
+    ['scanView',`<div class="scTop"><span></span><h2 id="svT">3D scan</h2><button id="svX" aria-label="Close">${X}</button></div><div id="svStage"></div><div id="svKey"></div><div class="scFoot"><div id="svBtns"><button data-m="skin">Skin</button><button data-m="diff">Compare with face model</button><button data-m="gap">Filled-in parts</button></div><button id="svAgain" hidden>Build again (improved)</button><button id="svSave">Save 3D file</button></div>`]]){
     const d=document.createElement('dialog');d.id=id;d.className='sc';d.innerHTML=h;document.body.append(d)}
   el('scan').addEventListener('cancel',e=>{e.preventDefault();stop()});el('scanView').addEventListener('cancel',e=>{e.preventDefault();shut()});
   el('scX').onclick=stop;el('svX').onclick=shut;el('scFlip').onclick=()=>{front=!front;open(cb)};el('scPerm').onclick=()=>N.appSettings();
@@ -90,16 +91,23 @@ function ring(me,W,H,ps){
   NEED.forEach(([n,T],i)=>{if(!i)return;const a=at[n],q=.68,m=T.filter(t=>me.got.has(t.join())).length/T.length,R=[cx,cy,rx+12*r,ry+12*r,0];g.strokeStyle=me.on&&me.step===i?'#8f8a5a':dim;g.beginPath();g.ellipse(...R,a-q,a+q);g.stroke();if(m){g.strokeStyle='#5fa56a';g.beginPath();g.ellipse(...R,a-q*m,a+q*m);g.stroke()}
     if(me.on&&me.step===i){g.fillStyle='#fff';g.strokeStyle='#000a';g.lineWidth=2*r;g.save();g.translate(cx+Math.cos(a)*(rx-34*r),cy+Math.sin(a)*(ry-34*r));g.rotate(a);g.beginPath();g.moveTo(14*r,0);g.lineTo(-8*r,-14*r);g.lineTo(-8*r,14*r);g.closePath();g.stroke();g.fill();g.restore();g.lineWidth=9*r}})}
 const jpg=(c,q)=>c.toDataURL('image/jpeg',q);
+const build=(frames,f,sf,at)=>new Promise((ok,no)=>{work=new Worker('scan-work.js');work.onerror=e=>no(Error(e.message));work.onmessage=e=>{const d=e.data;if(d.at){at(Math.round(d.at*100));return}work.terminate();work=null;d.done?ok(d.done):no(Error(d.bad))};work.postMessage({frames,edges,f,sf,ref,size:1536},frames.map(q=>q.px.buffer))});
+const sheet=r=>{const t=document.createElement('canvas');t.width=t.height=1536;t.getContext('2d').putImageData(new ImageData(r.tex,1536,1536),0,0);return jpg(t,.95)},pack=r=>b64(new Uint8Array(Int16Array.from(r.P,v=>Math.max(-32767,Math.min(32767,Math.round(v*100)))).buffer));
+/* an older scan is built once more from the camera pictures kept with it */
+async function rebuild(id,s,at){
+  await shapes();const frames=[];for(let i=0;i<s.n;i++){const m=new Image();m.src=N.get('u_sf_'+id+'_'+i);await m.decode();const c=document.createElement('canvas');c.width=m.width;c.height=m.height;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(m,0,0);const d=g.getImageData(0,0,c.width,c.height);frames.push({w:d.width,h:d.height,px:d.data,cx:s.cams[i].cx,cy:s.cams[i].cy,lm:new Float32Array(un64(s.lm[i]).buffer)})}
+  const r=await build(frames,s.f,.15,at);if(!(r.stats.tracks.at(-1)>=60))throw Error('few');
+  if(!N.put('u_sx_'+id,sheet(r))||!N.put('u_sc_'+id,JSON.stringify({...s,v:2,p:pack(r),c:b64(Uint8Array.from(r.conf,v=>v*255)),f:r.f,cams:r.cams,place:r.place,stats:r.stats})))throw Error('space')}
 async function finish(me){
   me.s.getTracks().forEach(t=>t.stop());say('Building your face');el('scBar').hidden=false;el('scGo').hidden=true;const bar=el('scBar').firstChild;bar.style.width='0';
   const G=[...me.got.values()];G.sort((a,b)=>Math.hypot(a.yaw,a.pitch)-Math.hypot(b.yaw,b.pitch));const F=G[0];
   try{await shapes();const lens=(+N.lens(front)||.75)*Math.max(F.W,F.H)*F.s;
     const frames=G.map(q=>{const d=q.c.getContext('2d').getImageData(0,0,q.c.width,q.c.height);return{w:d.width,h:d.height,px:d.data,cx:q.cx,cy:q.cy,lm:q.lm}});
-    const r=await new Promise((ok,no)=>{work=new Worker('scan-work.js');work.onerror=e=>no(Error(e.message));work.onmessage=e=>{const d=e.data;if(d.at){bar.style.width=Math.round(d.at*100)+'%';return}work.terminate();work=null;d.done?ok(d.done):no(Error(d.bad))};work.postMessage({frames,edges,f:lens,sf:.1,ref,size:1536},frames.map(f=>f.px.buffer))});
+    const r=await build(frames,lens,.1,v=>bar.style.width=v+'%');
     if(live!==me)return;if(!(r.stats.tracks.at(-1)>=150))throw Error('few');
-    const id=uid(),P=Int16Array.from(r.P,v=>Math.max(-32767,Math.min(32767,Math.round(v*100)))),t=document.createElement('canvas');t.width=t.height=1536;t.getContext('2d').putImageData(new ImageData(r.tex,1536,1536),0,0);
+    const id=uid();
     const th=document.createElement('canvas');th.width=th.height=264;const k=264/Math.min(F.c.width,F.c.height);th.getContext('2d').drawImage(F.c,(264-F.c.width*k)/2,(264-F.c.height*k)/2,F.c.width*k,F.c.height*k);
-    const ok=N.put('u_sx_'+id,jpg(t,.95))&&N.put('u_th_'+id,jpg(th,.85))&&G.every((q,i)=>N.put('u_sf_'+id+'_'+i,jpg(q.c,.92)))&&N.put('u_sc_'+id,JSON.stringify({v:1,p:b64(new Uint8Array(P.buffer)),c:b64(Uint8Array.from(r.conf,v=>v*255)),n:G.length,f:r.f,cams:r.cams,place:r.place,stats:r.stats,lm:G.map(q=>b64(new Uint8Array(q.lm.buffer)))}));
+    const ok=N.put('u_sx_'+id,sheet(r))&&N.put('u_th_'+id,jpg(th,.85))&&G.every((q,i)=>N.put('u_sf_'+id+'_'+i,jpg(q.c,.92)))&&N.put('u_sc_'+id,JSON.stringify({v:2,p:pack(r),c:b64(Uint8Array.from(r.conf,v=>v*255)),n:G.length,f:r.f,cams:r.cams,place:r.place,stats:r.stats,lm:G.map(q=>b64(new Uint8Array(q.lm.buffer)))}));
     if(!ok){drop(id);say('The phone is out of space');again();return}
     const c=cb;stop();c(id)}
   catch(e){console.warn(e);if(live!==me)return;say(e.message==='few'?'Too little skin detail showed. Try more light and move slower.':'The scan did not work. Try again.');again()}}
@@ -134,6 +142,8 @@ async function view(id,title){
     else if(m==='gap'){let k=0;for(const v of C)k+=v>=102;paint(i=>C[i]>=102?[.78,.74,.72]:[.55,.36,.85]);el('svKey').innerHTML=`<span><b>${Math.round(k/C.length*100)}%</b> measured. Purple was filled in from the skin around it.</span>`}
     else{diff=diff||compare(all);const L=[43/255,98/255,217/255],M=[.91,.89,.88],R=[217/255,55/255,43/255];paint(i=>{const t=Math.max(-1,Math.min(1,diff.d[i]/3.175)),q=t<0?L:R,a=Math.abs(t);return M.map((v,k)=>v+(q[k]-v)*a)});el('svKey').innerHTML=`<span class="ramp"><span>1/8" lower</span><i></i><span>1/8" higher</span></span><span>Half of the face is within <b>${inch(Math.max(diff.mid,.2))}</b> of the face model</span>`}};
   el('svBtns').onclick=e=>{const b=e.target.closest('button');if(b)mode(me.mode===b.dataset.m?'shape':b.dataset.m)};mode('skin');
+  const again_=el('svAgain');again_.hidden=!(s.v<2);again_.disabled=false;again_.textContent='Build again (improved)';
+  again_.onclick=async()=>{again_.disabled=true;N.awake(true);try{await rebuild(id,s,v=>again_.textContent='Building '+v+'%');if(V===me){shut();view(id,title)}}catch(e){console.warn(e);if(work){work.terminate();work=null}if(V===me){again_.disabled=false;again_.textContent=e.message==='space'?'The phone is out of space':'That did not work. Try again'}}N.awake(false)};
   el('svSave').onclick=()=>{const t=new Date(),f=glb(me);N.save('Face-scan-'+(title||'').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'')+'.glb',b64(f))}}
 /* distance of every scan point from the face model, out (+) or in (-) */
 function compare(A){
@@ -149,6 +159,6 @@ function glb({pos,nor,I,pic}){
   j={asset:{version:'2.0'},extensionsUsed:['KHR_materials_unlit'],scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:1,TEXCOORD_0:2},indices:3,material:0}]}],materials:[{pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor:0,roughnessFactor:1},doubleSided:true,extensions:{KHR_materials_unlit:{}}}],textures:[{source:0}],images:[{bufferView:4,mimeType:'image/jpeg'}],
     accessors:[{bufferView:0,componentType:5126,count:n,type:'VEC3',min:lo,max:hi},{bufferView:1,componentType:5126,count:n,type:'VEC3'},{bufferView:2,componentType:5126,count:n,type:'VEC2'},{bufferView:3,componentType:5125,count:I.length,type:'SCALAR'}],bufferViews:parts.map((p,i)=>({buffer:0,byteOffset:off[i],byteLength:p.length,...(i<3?{target:34962}:i===3?{target:34963}:{})})),buffers:[{byteLength:at}]};
   let t=new TextEncoder().encode(JSON.stringify(j));const tl=t.length+3&~3,o=new Uint8Array(28+tl+at),d=new DataView(o.buffer);o.fill(32,20,20+tl);[0x46546C67,2,o.length,tl,0x4E4F534A].forEach((v,i)=>d.setUint32(i*4,v,true));o.set(t,20);d.setUint32(20+tl,at,true);d.setUint32(24+tl,0x004E4942,true);parts.forEach((p,i)=>o.set(p,28+tl+off[i]));return o}
-function shut(){if(V){V.ro.disconnect();V.ren.dispose();V.ren.forceContextLoss();V.g.dispose();V=null}el('svStage').innerHTML='';el('scanView').close()}
+function shut(){if(!live&&work){work.terminate();work=null}if(V){V.ro.disconnect();V.ren.dispose();V.ren.forceContextLoss();V.g.dispose();V=null}el('svStage').innerHTML='';el('scanView').close()}
 window.savedFile=ok=>{if(V&&!ok)el('svKey').textContent='The file was not saved';else if(V)el('svKey').textContent='Saved'};
 return{init,open,view,drop}})();

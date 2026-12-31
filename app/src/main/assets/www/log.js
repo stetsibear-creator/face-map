@@ -3,7 +3,8 @@
 (()=>{
 const N=window.Phone,el=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const WHEN=['Before washing','Right after washing','15-30 min after','Later'];
+const GAPS=['5 min','10 min','15 min','30 min','45 min','1 hour','2 hours','3 hours','4 hours','6 hours','8 hours','Overnight','1 day','2 days'];
+const LENS=['1 min','3 min','5 min','10 min','15 min','30 min','45 min','1 hour','2 hours'];
 const read=(n,d)=>{try{return JSON.parse(N.get(n))??d}catch(_){return d}},write=(n,v)=>N.put(n,JSON.stringify(v));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const today=()=>{const d=new Date;return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
@@ -24,6 +25,11 @@ const css=`#addBtn{width:100%;margin-top:10px;background:#4c7352;color:#fff}
 #logForm .strip figure button{position:absolute;top:-6px;right:-6px;min-height:0;width:28px;height:28px;padding:0;border-radius:14px}
 #logForm details{margin:0;background:var(--card)}
 .status{text-align:center;margin:0}.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#logForm select{font:inherit;color:inherit;min-height:44px;padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+#steps{display:grid;gap:6px}.step{display:grid;gap:6px}.step.moving{opacity:.4}.step.above{border-top:3px solid #4c7352}.step.below{border-bottom:3px solid #4c7352}
+.card{display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--card);border:1px solid var(--line);border-radius:10px}.card b{flex:1;font-weight:600}.card.end{justify-content:center;font-weight:600;min-height:44px}
+#logForm .card button{width:36px;min-height:36px;padding:0}.grip{touch-action:none;cursor:grab;padding:8px 6px;color:var(--dim);font-size:20px}
+.gap{display:flex;justify-content:center;align-items:center;gap:8px;color:var(--dim);font-size:13px}.dim{color:var(--dim)}
 #logList .in{display:grid;gap:8px}#logList p{margin:0}#logMsg{margin:0;text-align:center}#logMsg:empty,#lfMsg:empty{display:none}
 #undoBar{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin-bottom:8px}#undoBar[hidden]{display:none}`;
 
@@ -49,29 +55,41 @@ window.backedUp=ok=>{el('logMsg').textContent=ok?'Backup saved':'The backup was 
 window.restored=ok=>{if(ok)settings();else el('logMsg').textContent='That file is not a Face map backup'};
 
 // ---- the form
-const blank=()=>({id:uid(),date:today(),when:'',night:[],day:[],note:'',photos:[],scans:[],loadout:'',fresh:true});
+const blank=()=>({id:uid(),date:today(),steps:[],end:'',note:'',photos:[],scans:[],loadout:'',fresh:true});
 function open(entry){
-  form=entry?{scans:[],...structuredClone(entry),loadout:'',fresh:false}:blank();pics={added:[],dropped:[],scans:[]};
+  form=entry?{scans:[],...upgrade(structuredClone(entry)),loadout:'',fresh:false}:blank();pics={added:[],dropped:[],scans:[]};
   draw();el('logForm').showModal();el('lfBody').scrollTop=0}
 function close(){for(const p of pics.added)drop(p);pics.scans.forEach(Scan.drop);form=null;el('logForm').close()}
 const drop=p=>{N.del('u_ph_'+p);N.del('u_th_'+p)};
 const allGroups=()=>{const own=read('u_items',[]);return own.length?[...groups,['Added by you',own]]:groups};
-const ticks=(k,title)=>`<details data-k="${k}"${form.open===k?' open':''}><summary>${title}${form[k].length?' ('+form[k].length+')':''}</summary><div class="in">${allGroups().map(([g,items])=>`<h3>${esc(g)}</h3><div class="chips">${items.map(i=>`<button data-tick="${k}" data-v="${esc(i)}" aria-pressed="${form[k].includes(i)}">${esc(i)}</button>`).join('')}</div>`).join('')}</div></details>`;
-const same=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+/* entries saved before the step list: last night, then today */
+function upgrade(e){if(!e.steps){const step=n=>({n,len:'',gap:''});e.steps=[...(e.night||[]).map(step),...(e.day||[]).map((n,i)=>({n,len:'',gap:!i&&(e.night||[]).length?'Overnight':''}))];e.end='';delete e.night;delete e.day}return e}
+const timed=n=>allGroups().some(([g,items])=>g.startsWith('Water')&&items.includes(n));
+const pick=(attr,val,opts,none,label)=>`<select ${attr} aria-label="${label}"><option value="">${none}</option>${opts.map(v=>`<option${v===val?' selected':''}>${v}</option>`).join('')}</select>`;
+const gapRow=(attr,val)=>`<div class="gap"><span>Gap</span>${pick(attr,val,GAPS,'Same time','Time gap')}</div>`;
+const steps=()=>`<h3>What you did, in order</h3><div id="steps">${form.steps.map((x,i)=>`<div class="step" data-i="${i}">${i?gapRow(`data-gap="${i}"`,x.gap):''}<div class="card"><span class="grip" data-grip="${i}" aria-label="Drag to move">&#8801;</span><b>${esc(x.n)}</b>${timed(x.n)?pick(`data-len="${i}"`,x.len,LENS,'How long','How long it lasted'):''}<button data-rm="${i}" aria-label="Remove step">&times;</button></div></div>`).join('')}</div>
+  ${form.steps.length?gapRow('data-end',form.end):''}<div class="card end">Photos</div>
+  <details data-k="add"${form.open==='add'?' open':''}><summary>Add a step</summary><div class="in">${allGroups().map(([g,items])=>`<h3>${esc(g)}</h3><div class="chips">${items.map(i=>`<button data-add="${esc(i)}">${esc(i)}</button>`).join('')}</div>`).join('')}</div></details>`;
+const shape=o=>JSON.stringify([(o.steps||[]).map((x,i)=>[x.n,x.len||'',i?x.gap||'':'']),o.end||'']);
+function drag(ev){
+  const g=ev.target.closest('[data-grip]');if(!g)return;ev.preventDefault();
+  const from=+g.dataset.grip,rows=[...el('steps').children];let to=from;rows[from].classList.add('moving');g.setPointerCapture(ev.pointerId);
+  g.onpointermove=e=>{to=rows.filter((r,i)=>i!==from&&e.clientY>r.getBoundingClientRect().top+r.offsetHeight/2).length;
+    rows.forEach((r,i)=>r.classList.remove('above','below'));if(to!==from)rows[to].classList.add(to<from?'above':'below')};
+  g.onpointerup=g.onpointercancel=()=>{const[x]=form.steps.splice(from,1);form.steps.splice(to,0,x);draw()}}
 const saved=()=>read('u_loadouts',[]).find(l=>l.name===form.loadout);
 function draw(){
   const d=el('logForm'),top=el('lfBody')?.scrollTop||0,L=read('u_loadouts',[]),cur=saved();
-  const ok=cur&&same(cur.night,form.night)&&same(cur.day,form.day);
+  const ok=cur&&shape(upgrade(structuredClone(cur)))===shape(form);
   const first=form.fresh&&!form.photos.length&&!form.scans.length;d.classList.toggle('first',first);
   d.innerHTML=`<h2>${!form.fresh?'Change entry':first?'Add photos or scan':'What did you do?'}</h2><div id="lfBody">
   <div class="row2"><button id="pick" class="go">Choose photos</button><button id="scanGo" class="go">Scan face</button></div><input type="file" id="file" accept="image/*" multiple hidden>
   <div class="strip">${form.scans.map(p=>`<figure><img src="${N.get('u_th_'+p)||''}" data-s="${p}" alt="3D scan"><span class="d3">3D</span><button data-xs="${p}" aria-label="Remove scan">&times;</button></figure>`).join('')}${form.photos.map(p=>`<figure><img src="${N.get('u_th_'+p)||''}" alt="Photo"><button data-x="${p}" aria-label="Remove photo">&times;</button></figure>`).join('')}</div>
   <div id="lfMore">
   <input type="date" id="date" value="${form.date}" aria-label="Date taken">
-  <h3>Photos taken</h3><div class="chips">${WHEN.map(w=>`<button data-when="${w}" aria-pressed="${form.when===w}">${w}</button>`).join('')}</div>
   ${L.length?`<h3>Loadouts</h3><div class="chips">${L.map(l=>`<button data-load="${esc(l.name)}" aria-pressed="${l.name===form.loadout}">${esc(l.name)}</button>`).join('')}</div>`:''}
   ${groups.length?'':'<p class="status red">The list comes with the new face data. Tap "Update".</p>'}
-  ${ticks('night','Last night')}${ticks('day','Today')}
+  ${steps()}
   <div class="row2"><input type="text" id="lname" maxlength="30" placeholder="Loadout name" value="${esc(form.loadout)}"><button id="lsave" class="go">Save loadout</button></div>
   <p class="status">Status: <span class="${ok?'good':'red'}" style="${ok?'color:#4c9a5c':''}">${ok?'Saved':'Unsaved'}</span></p>
   ${cur?'<button id="ldel" class="red">Delete this loadout</button>':''}
@@ -87,13 +105,15 @@ function draw(){
   el('lsave').onclick=()=>{const name=el('lname').value.trim();if(!name){el('lfMsg').textContent='Name the loadout first';el('lfMsg').scrollIntoView();return}
     const A=read('u_loadouts',[]),i=A.findIndex(l=>l.name===name);
     if(i>=0&&name!==form.loadout&&el('lsave').textContent!=='Tap to replace'){el('lsave').textContent='Tap to replace';return}
-    const l={name,night:[...form.night],day:[...form.day]};if(i>=0)A[i]=l;else A.push(l);write('u_loadouts',A);form.loadout=name;draw()};
+    const l={name,steps:structuredClone(form.steps),end:form.end};if(i>=0)A[i]=l;else A.push(l);write('u_loadouts',A);form.loadout=name;draw()};
   if(el('ldel'))el('ldel').onclick=()=>{if(el('ldel').textContent!=='Tap again to delete'){el('ldel').textContent='Tap again to delete';return}write('u_loadouts',read('u_loadouts',[]).filter(l=>l.name!==form.loadout));form.loadout='';draw()};
-  el('oadd').onclick=()=>{const v=el('own').value.trim();if(!v)return;const own=read('u_items',[]);if(!allGroups().some(g=>g[1].includes(v))){own.push(v);write('u_items',own)}if(!form.day.includes(v))form.day.push(v);draw()};
+  el('oadd').onclick=()=>{const v=el('own').value.trim();if(!v)return;const own=read('u_items',[]);if(!allGroups().some(g=>g[1].includes(v))){own.push(v);write('u_items',own)}form.steps.push({n:v,len:'',gap:''});draw()};
+  if(el('steps'))el('steps').onpointerdown=drag;
+  d.querySelector('#lfBody').onchange=e=>{const q=e.target.dataset;if(q.gap)form.steps[q.gap].gap=e.target.value;else if(q.len)form.steps[q.len].len=e.target.value;else if('end'in q)form.end=e.target.value;else return;draw()};
   d.querySelector('#lfBody').onclick=e=>{if(e.target.dataset.s){Scan.view(e.target.dataset.s,nice(form.date));return}const b=e.target.closest('button');if(!b)return;const q=b.dataset;
-    if(q.tick){const a=form[q.tick],i=a.indexOf(q.v);i<0?a.push(q.v):a.splice(i,1);form.open=q.tick;draw()}
-    else if(q.when){form.when=form.when===q.when?'':q.when;draw()}
-    else if(q.load!==undefined){const l=read('u_loadouts',[]).find(x=>x.name===q.load);form.loadout=l.name;form.night=[...l.night];form.day=[...l.day];draw()}
+    if(q.add!==undefined){form.steps.push({n:q.add,len:'',gap:''});form.open='add';draw()}
+    else if(q.rm!==undefined){form.steps.splice(+q.rm,1);draw()}
+    else if(q.load!==undefined){const l=upgrade(structuredClone(read('u_loadouts',[]).find(x=>x.name===q.load)));form.loadout=l.name;form.steps=l.steps;form.end=l.end||'';draw()}
     else if(q.xs){form.scans=form.scans.filter(p=>p!==q.xs);draw()}
     else if(q.x){form.photos=form.photos.filter(p=>p!==q.x);const i=pics.added.indexOf(q.x);if(i<0)pics.dropped.push(q.x);else{pics.added.splice(i,1);drop(q.x)}draw()}};
 }
@@ -113,11 +133,13 @@ function save(){
   pics.dropped.forEach(drop);form=null;el('logForm').close();el('logBox').open=true;list()}
 
 // ---- the saved entries
+const story=e=>{const x=upgrade(structuredClone(e));if(!x.steps.length)return'';
+  return'<p>'+x.steps.map((s,i)=>(i?(s.gap?`<span class="dim">${esc(s.gap)} later</span><br>`:''):'')+esc(s.n)+(s.len?' ('+esc(s.len)+')':'')).join('<br>')+'<br>'+(x.end?`<span class="dim">${esc(x.end)} later</span><br>`:'')+'<b>Photos</b></p>'};
 function list(){
   const L=read('u_log',[]).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
   el('logList').innerHTML=L.length?L.map(e=>`<details data-id="${e.id}"><summary>${nice(e.date)}${e.when?' - '+esc(e.when):''}</summary><div class="in">
   <div class="strip">${(e.scans||[]).map(p=>`<figure><img loading="lazy" src="${N.get('u_th_'+p)||''}" data-s="${p}" alt="3D scan"><span class="d3">3D</span></figure>`).join('')}${e.photos.map(p=>`<figure><img loading="lazy" src="${N.get('u_th_'+p)||''}" data-p="${p}" alt="Photo"></figure>`).join('')}</div>
-  ${e.night.length?`<p><b>Last night:</b> ${e.night.map(esc).join(', ')}</p>`:''}${e.day.length?`<p><b>Today:</b> ${e.day.map(esc).join(', ')}</p>`:''}${e.note?`<p>${esc(e.note)}</p>`:''}
+  ${story(e)}${e.note?`<p>${esc(e.note)}</p>`:''}
   <div class="row2"><button data-a="edit">Change</button><button data-a="del" class="red">Delete</button></div></div></details>`).join(''):'<p>Nothing added yet</p>'}
 function listClick(ev){
   const p=ev.target.dataset.p;if(p){el('bigImg').src=N.get('u_ph_'+p);el('bigImg').alt=el('bigT').textContent='';el('big').showModal();return}
